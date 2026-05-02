@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: system3-infra
+  labels:
+    app.kubernetes.io/name: system3-infra
+    system3.spire.dev/scope: infrastructure
