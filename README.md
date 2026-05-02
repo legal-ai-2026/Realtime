@@ -22,29 +22,9 @@ curl -H "X-API-Key: local-system3-key" \
   http://127.0.0.1:8000/v1/mission-context/mission-compound-iron
 ```
 
-## Kubernetes Infrastructure
+## External Infrastructure
 
-The main System 3 application is not deployed in Kubernetes. The cluster is used only for supporting infrastructure that the externally running application can connect to.
-
-Planned cluster services:
-
-- Postgres with the `pgvector` extension enabled for operational state and vector search.
-- Redis for cache, short-lived locks, rate limits, idempotency keys, and optional queue state.
-- FalkorDB for relationship-heavy mission, intel, ROE, COA, lesson, and enemy-pattern context.
-
-Recommended Kubernetes resources:
-
-- `Namespace`, for example `system3-infra`.
-- `Secret` objects for database passwords and service credentials.
-- `StatefulSet` or operator-managed Postgres with persistent storage.
-- `StatefulSet` or Helm/operator-managed Redis.
-- `StatefulSet` for FalkorDB with persistent storage.
-- `Service` objects for internal datastore access.
-- `NetworkPolicy` objects restricting datastore access to approved clients.
-- Backup `CronJob` resources for persistent stores.
-- Optional Prometheus exporters and dashboards for datastore health.
-
-The external app should receive connection settings through environment variables later:
+System 3 does not provision shared infrastructure in this repository. The application can connect to externally managed Postgres with `pgvector`, Redis, and FalkorDB when these environment variables are provided:
 
 ```bash
 DATABASE_URL=postgresql://system3:...@postgres-host:5432/system3
@@ -53,9 +33,7 @@ FALKORDB_URL=redis://:...@falkordb-host:6379/0
 PGVECTOR_ENABLED=true
 ```
 
-Prefer private connectivity from the app to the cluster, such as VPN, VPC peering, private load balancers, Tailscale, or WireGuard. If public endpoints are unavoidable, require TLS, strong credentials, IP allowlists, and firewall rules. Do not expose unauthenticated Redis or FalkorDB endpoints.
-
-Detailed manifests and run commands are documented in [docs/k8s-infra.md](docs/k8s-infra.md).
+Keep these values in your deployment environment or secret manager, not in the repository.
 
 ## Operational Posture
 
