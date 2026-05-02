@@ -2,12 +2,11 @@
 
 ## Authentication
 
-Demo endpoints require:
+Operational endpoints require:
 
-- `X-API-Key: demo-system3-key`
-- `Authorization: Bearer header.payload.signature`
+- `X-API-Key`, matching the `SYSTEM3_API_KEY` environment variable.
 
-The JWT check validates structure only. Production mTLS and identity policy are documented targets, not local simulations.
+Production mTLS and identity policy are documented targets, not local simulations.
 
 ## Gateway
 

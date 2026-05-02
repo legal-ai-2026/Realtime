@@ -1,4 +1,4 @@
-"""System 3 local scaffold."""
+"""System 3 operational service package."""
 
 __all__ = ["__version__"]
 

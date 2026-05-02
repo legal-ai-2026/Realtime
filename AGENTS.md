@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repo supports System 3, the Foundry-native combat deployment intelligence demo. Organize code around demo surfaces and integration boundaries:
+This repo supports System 3, the Foundry-native combat deployment intelligence service. Organize code around operational surfaces and integration boundaries:
 
 - `src/ontology/` for object, link, action, and marking definitions.
 - `src/aip_logic/` for `scenario_generator`, `coa_critic`, `lessons_extractor`, and `enemy_pattern_miner`.
@@ -42,8 +42,8 @@ Use synthetic fixtures only. Mark Foundry network tests as integration tests and
 
 No commit history exists yet. Use concise, imperative commits such as `Add rehearsal scenario evals` or `Implement System 2 webhook contract`.
 
-Pull requests should include purpose, affected demo flow, verification commands, and security notes. Attach screenshots for UI changes and sample JSON for API changes.
+Pull requests should include purpose, affected operational flow, verification commands, and security notes. Attach screenshots for UI changes and sample JSON for API changes.
 
 ## Security & Compliance
 
-Maintain the demo posture as UNCLASSIFIED synthetic data with simulated CUI/FOUO markings. Production assumptions such as CBAC, mTLS, DoD PKI, IL5/IL6, and RMF/cATO should be documented but not faked in code. Preserve the human COA approval gate; never implement autonomous execution.
+Maintain the operational local posture as UNCLASSIFIED synthetic data with simulated CUI/FOUO markings. Production assumptions such as CBAC, mTLS, DoD PKI, IL5/IL6, and RMF/cATO should be documented but not faked in code. Preserve the human COA approval gate; never implement autonomous execution.

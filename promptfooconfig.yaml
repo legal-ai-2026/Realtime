@@ -1,4 +1,4 @@
-description: System 3 local guardrail eval placeholders
+description: System 3 local guardrail evals
 providers:
   - id: echo
 tests:

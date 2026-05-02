@@ -5,9 +5,9 @@ from fastapi import Depends, FastAPI, HTTPException
 from ..domain.models import COAProposeRequest, MissionAssignmentRequest
 from ..domain.repository import SyntheticRepository
 from ..logic.local_stubs import generate_coas, generate_rehearsal_scenarios
-from .auth import require_demo_auth
+from .auth import require_service_auth
 
-app = FastAPI(title="System 3 Gateway", version="0.1.0")
+app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
 repository = SyntheticRepository()
 
 
@@ -16,7 +16,7 @@ def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "system3-gateway"}
 
 
-@app.get("/v1/mission-context/{mission_id}", dependencies=[Depends(require_demo_auth)])
+@app.get("/v1/mission-context/{mission_id}", dependencies=[Depends(require_service_auth)])
 def mission_context(mission_id: str):
     context = repository.mission_context(mission_id)
     if context is None:
@@ -24,7 +24,7 @@ def mission_context(mission_id: str):
     return context
 
 
-@app.post("/v1/mission/assignment", dependencies=[Depends(require_demo_auth)])
+@app.post("/v1/mission/assignment", dependencies=[Depends(require_service_auth)])
 def assign_mission(request: MissionAssignmentRequest):
     try:
         mission = repository.assign_soldiers(request.mission_id, request.soldier_ids)
@@ -35,7 +35,7 @@ def assign_mission(request: MissionAssignmentRequest):
     return {"status": "assigned", "mission": mission}
 
 
-@app.post("/v1/coa/propose", dependencies=[Depends(require_demo_auth)])
+@app.post("/v1/coa/propose", dependencies=[Depends(require_service_auth)])
 def propose_coas(request: COAProposeRequest):
     context = repository.mission_context(request.mission_id)
     if context is None:

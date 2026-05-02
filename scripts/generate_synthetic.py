@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import json
 import random
 import sys
@@ -206,19 +205,6 @@ def main() -> None:
     write_json("aar_samples.json", [LessonsLearnedBatch(batch_id="lessons-compound-iron-001", mission_id=mission.mission_id, lessons=lessons)])
     write_json("telemetry_samples.json", [outcomes])
 
-    with (DATA_DIR / "soldiers.csv").open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["soldier_id", "display_name", "rank", "role", "unit_id"])
-        writer.writeheader()
-        for soldier in soldiers:
-            writer.writerow(
-                {
-                    "soldier_id": soldier.soldier_id,
-                    "display_name": soldier.display_name,
-                    "rank": soldier.rank,
-                    "role": soldier.role,
-                    "unit_id": soldier.unit_id,
-                }
-            )
     print(f"generated synthetic fixtures in {DATA_DIR}")
 
 

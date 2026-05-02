@@ -12,7 +12,7 @@ def to_camel(value: str) -> str:
     return parts[0] + "".join(part.capitalize() for part in parts[1:])
 
 
-class DemoModel(BaseModel):
+class System3Model(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True, alias_generator=to_camel)
 
 
@@ -56,7 +56,7 @@ class InsertionOption(StrEnum):
     WATERBORNE = "Waterborne"
 
 
-class Soldier(DemoModel):
+class Soldier(System3Model):
     soldier_id: str = Field(pattern=r"^soldier-[a-z0-9-]+$")
     display_name: str
     rank: str
@@ -66,14 +66,14 @@ class Soldier(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
-class Unit(DemoModel):
+class Unit(System3Model):
     unit_id: str
     name: str
     echelon: str
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
-class MissionPhase(DemoModel):
+class MissionPhase(System3Model):
     phase_id: str
     name: str
     sequence: int = Field(ge=1)
@@ -82,7 +82,7 @@ class MissionPhase(DemoModel):
     duration_minutes: int = Field(gt=0)
 
 
-class TerrainFeature(DemoModel):
+class TerrainFeature(System3Model):
     feature_id: str
     name: str
     feature_type: str
@@ -91,7 +91,7 @@ class TerrainFeature(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
-class Mission(DemoModel):
+class Mission(System3Model):
     mission_id: str
     name: str
     unit_id: str
@@ -105,7 +105,7 @@ class Mission(DemoModel):
     terrain_feature_ids: list[str] = Field(default_factory=list)
 
 
-class EnemyEntity(DemoModel):
+class EnemyEntity(System3Model):
     enemy_id: str
     name: str
     disposition: str
@@ -114,7 +114,7 @@ class EnemyEntity(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
 
 
-class EnemyPattern(DemoModel):
+class EnemyPattern(System3Model):
     pattern_id: str
     title: str
     summary: str
@@ -124,7 +124,7 @@ class EnemyPattern(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
 
 
-class IntelReport(DemoModel):
+class IntelReport(System3Model):
     report_id: str
     title: str
     summary: str
@@ -133,7 +133,7 @@ class IntelReport(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
 
 
-class ROERule(DemoModel):
+class ROERule(System3Model):
     roe_rule_id: str
     title: str
     text: str
@@ -142,7 +142,7 @@ class ROERule(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
-class COA(DemoModel):
+class COA(System3Model):
     coa_id: str
     mission_id: str
     title: str
@@ -163,7 +163,7 @@ class COA(DemoModel):
         return self
 
 
-class RehearsalScenario(DemoModel):
+class RehearsalScenario(System3Model):
     scenario_id: str
     mission_id: str
     title: str
@@ -175,7 +175,7 @@ class RehearsalScenario(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
 
 
-class LessonLearned(DemoModel):
+class LessonLearned(System3Model):
     lesson_id: str
     mission_id: str
     category: LessonCategory
@@ -186,7 +186,7 @@ class LessonLearned(DemoModel):
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
-class MissionContextResponse(DemoModel):
+class MissionContextResponse(System3Model):
     mission: Mission
     unit: Unit
     assigned_soldiers: list[Soldier]
@@ -196,27 +196,27 @@ class MissionContextResponse(DemoModel):
     terrain_features: list[TerrainFeature] = Field(default_factory=list)
 
 
-class MissionAssignmentRequest(DemoModel):
+class MissionAssignmentRequest(System3Model):
     mission_id: str
     soldier_ids: list[str] = Field(min_length=1)
     requested_by: str
     justification: str
 
 
-class COAProposeRequest(DemoModel):
+class COAProposeRequest(System3Model):
     mission_id: str
     requested_by: str
     include_rehearsal_scenarios: bool = True
 
 
-class LessonsLearnedBatch(DemoModel):
+class LessonsLearnedBatch(System3Model):
     batch_id: str
     mission_id: str
     produced_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     lessons: list[LessonLearned]
 
 
-class DeploymentOutcomesBatch(DemoModel):
+class DeploymentOutcomesBatch(System3Model):
     batch_id: str
     mission_id: str
     produced_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

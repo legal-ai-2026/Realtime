@@ -17,7 +17,7 @@ from .models import (
 
 
 class SyntheticRepository:
-    """Loads deterministic JSON fixtures for local demo and tests."""
+    """Loads deterministic JSON fixtures for local operation and tests."""
 
     def __init__(self, data_dir: Path | str = "data/synthetic") -> None:
         self.data_dir = Path(data_dir)

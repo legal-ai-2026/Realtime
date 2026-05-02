@@ -3,9 +3,16 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from spire_deploy.gateway.auth import require_demo_auth
+from spire_deploy.gateway.auth import require_service_auth
 from spire_deploy.gateway.main import assign_mission, healthz, mission_context, propose_coas
 from spire_deploy.domain.models import COAProposeRequest, MissionAssignmentRequest
+
+pytestmark = pytest.mark.usefixtures("service_api_key")
+
+
+@pytest.fixture
+def service_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYSTEM3_API_KEY", "test-system3-key")
 
 
 def test_healthz_is_public() -> None:
@@ -14,12 +21,12 @@ def test_healthz_is_public() -> None:
 
 def test_auth_required_for_mission_context() -> None:
     with pytest.raises(HTTPException) as exc:
-        require_demo_auth(x_api_key=None, authorization=None)
+        require_service_auth(x_api_key=None)
     assert exc.value.status_code == 401
 
 
-def test_auth_accepts_demo_headers() -> None:
-    assert require_demo_auth(x_api_key="demo-system3-key", authorization="Bearer header.payload.signature") is None
+def test_auth_accepts_configured_service_key() -> None:
+    assert require_service_auth(x_api_key="test-system3-key") is None
 
 
 def test_mission_context_returns_soldiers_patterns_and_roe() -> None:
@@ -38,7 +45,7 @@ def test_mission_not_found() -> None:
 
 
 def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
-    payload = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="demo.operator"))
+    payload = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator"))
     encoded = {
         "coas": [coa.model_dump(mode="json", by_alias=True) for coa in payload["coas"]],
         "rehearsalScenarios": [
@@ -60,7 +67,7 @@ def test_assignment_updates_in_memory_repository() -> None:
         MissionAssignmentRequest(
             mission_id="mission-compound-iron",
             soldier_ids=["soldier-viper-31-actual"],
-            requested_by="demo.operator",
+            requested_by="system3.operator",
             justification="contract test",
         )
     )
