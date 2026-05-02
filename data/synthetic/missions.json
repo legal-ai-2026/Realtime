@@ -1,0 +1,54 @@
+[
+  {
+    "mission_id": "mission-compound-iron",
+    "name": "Operation Compound Iron",
+    "unit_id": "unit-viper-31",
+    "objective": "Rehearse deployment options for a synthetic compound isolation mission.",
+    "area_of_operations": "Synthetic Training Area Raven",
+    "classification_ceiling": "CUI",
+    "phases": [
+      {
+        "phase_id": "phase-compound-iron-1",
+        "name": "Approach",
+        "sequence": 1,
+        "objective": "Move to release point without civilian disruption.",
+        "start_offset_minutes": 0,
+        "duration_minutes": 35
+      },
+      {
+        "phase_id": "phase-compound-iron-2",
+        "name": "Isolate",
+        "sequence": 2,
+        "objective": "Establish observation and confirm pattern-of-life.",
+        "start_offset_minutes": 35,
+        "duration_minutes": 25
+      },
+      {
+        "phase_id": "phase-compound-iron-3",
+        "name": "Clear",
+        "sequence": 3,
+        "objective": "Clear synthetic compound after human COA approval.",
+        "start_offset_minutes": 60,
+        "duration_minutes": 40
+      }
+    ],
+    "assigned_soldier_ids": [
+      "soldier-viper-31-actual",
+      "soldier-viper-31-bravo",
+      "soldier-viper-31-comms"
+    ],
+    "roe_rule_ids": [
+      "roe-positive-id",
+      "roe-human-approval",
+      "roe-civilian-separation"
+    ],
+    "intel_report_ids": [
+      "intel-compound-iron-001",
+      "intel-compound-iron-002"
+    ],
+    "terrain_feature_ids": [
+      "terrain-raven-wadi",
+      "terrain-market-road"
+    ]
+  }
+]

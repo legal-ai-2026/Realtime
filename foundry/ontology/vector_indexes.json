@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0",
+  "indexes": [
+    {"apiName": "IntelReportSummaryIndex", "objectType": "IntelReport", "property": "summary", "classificationAware": true},
+    {"apiName": "EnemyPatternSummaryIndex", "objectType": "EnemyPattern", "property": "summary", "classificationAware": true},
+    {"apiName": "LessonObservationIndex", "objectType": "LessonLearned", "property": "observation", "classificationAware": true}
+  ]
+}

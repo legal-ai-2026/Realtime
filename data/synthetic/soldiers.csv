@@ -1,0 +1,4 @@
+soldier_id,display_name,rank,role,unit_id
+soldier-viper-31-actual,SYNTHETIC Avery Stone,1LT,Platoon Leader,unit-viper-31
+soldier-viper-31-bravo,SYNTHETIC Morgan Hale,SSG,Squad Leader,unit-viper-31
+soldier-viper-31-comms,SYNTHETIC Riley Quinn,SPC,Radio Operator,unit-viper-31

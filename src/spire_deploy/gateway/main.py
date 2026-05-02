@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from fastapi import Depends, FastAPI, HTTPException
+
+from ..domain.models import COAProposeRequest, MissionAssignmentRequest
+from ..domain.repository import SyntheticRepository
+from ..logic.local_stubs import generate_coas, generate_rehearsal_scenarios
+from .auth import require_demo_auth
+
+app = FastAPI(title="System 3 Gateway", version="0.1.0")
+repository = SyntheticRepository()
+
+
+@app.get("/v1/healthz")
+def healthz() -> dict[str, str]:
+    return {"status": "ok", "service": "system3-gateway"}
+
+
+@app.get("/v1/mission-context/{mission_id}", dependencies=[Depends(require_demo_auth)])
+def mission_context(mission_id: str):
+    context = repository.mission_context(mission_id)
+    if context is None:
+        raise HTTPException(status_code=404, detail="mission not found")
+    return context
+
+
+@app.post("/v1/mission/assignment", dependencies=[Depends(require_demo_auth)])
+def assign_mission(request: MissionAssignmentRequest):
+    try:
+        mission = repository.assign_soldiers(request.mission_id, request.soldier_ids)
+    except KeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if mission is None:
+        raise HTTPException(status_code=404, detail="mission not found")
+    return {"status": "assigned", "mission": mission}
+
+
+@app.post("/v1/coa/propose", dependencies=[Depends(require_demo_auth)])
+def propose_coas(request: COAProposeRequest):
+    context = repository.mission_context(request.mission_id)
+    if context is None:
+        raise HTTPException(status_code=404, detail="mission not found")
+    coas = generate_coas(context)
+    scenarios = generate_rehearsal_scenarios(context) if request.include_rehearsal_scenarios else []
+    return {"missionId": request.mission_id, "coas": coas, "rehearsalScenarios": scenarios}

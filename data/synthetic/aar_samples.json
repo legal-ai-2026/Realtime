@@ -1,0 +1,29 @@
+[
+  {
+    "batch_id": "lessons-compound-iron-001",
+    "mission_id": "mission-compound-iron",
+    "produced_at": "2026-05-02T22:35:09.921662Z",
+    "lessons": [
+      {
+        "lesson_id": "lesson-mission-compound-iron-comms",
+        "mission_id": "mission-compound-iron",
+        "category": "Communications",
+        "severity": "Medium",
+        "observation": "Synthetic telemetry showed delayed reporting at phase transition.",
+        "recommendation": "Add redundant check-in before breach or bypass decision.",
+        "source_event_id": "telemetry-compound-iron-001",
+        "classification_marking": "UNCLASSIFIED"
+      },
+      {
+        "lesson_id": "lesson-mission-compound-iron-intel",
+        "mission_id": "mission-compound-iron",
+        "category": "Intelligence",
+        "severity": "High",
+        "observation": "Enemy pattern citation changed route risk after first contact inject.",
+        "recommendation": "Refresh route risk after each confirmed obstruction report.",
+        "source_event_id": "aar-compound-iron-001",
+        "classification_marking": "UNCLASSIFIED"
+      }
+    ]
+  }
+]

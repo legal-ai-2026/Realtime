@@ -1,0 +1,28 @@
+[
+  {
+    "pattern_id": "pattern-obstruction-belt",
+    "title": "Obstruction belt before compound approach",
+    "summary": "Synthetic opposition force places temporary obstructions before patrol arrival.",
+    "confidence": 0.82,
+    "cited_intel_report_ids": [
+      "intel-compound-iron-001"
+    ],
+    "enemy_ids": [
+      "enemy-synth-cell-raven"
+    ],
+    "classification_marking": "CUI"
+  },
+  {
+    "pattern_id": "pattern-low-light-withdrawal",
+    "title": "Low-light withdrawal cue",
+    "summary": "Synthetic role players reduce activity during the pre-dawn window.",
+    "confidence": 0.74,
+    "cited_intel_report_ids": [
+      "intel-compound-iron-002"
+    ],
+    "enemy_ids": [
+      "enemy-synth-cell-raven"
+    ],
+    "classification_marking": "CUI"
+  }
+]

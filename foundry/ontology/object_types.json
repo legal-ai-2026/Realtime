@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "objectTypes": [
+    {"apiName": "Soldier", "primaryKey": "soldierId", "requiredProperties": ["soldierId", "displayName", "unitId", "classificationMarking"]},
+    {"apiName": "Unit", "primaryKey": "unitId", "requiredProperties": ["unitId", "name", "echelon", "classificationMarking"]},
+    {"apiName": "Mission", "primaryKey": "missionId", "requiredProperties": ["missionId", "name", "classificationCeiling"]},
+    {"apiName": "MissionPhase", "primaryKey": "phaseId", "requiredProperties": ["phaseId", "missionId", "sequence"]},
+    {"apiName": "COA", "primaryKey": "coaId", "requiredProperties": ["coaId", "missionId", "roeStatus", "classificationMarking"]},
+    {"apiName": "EnemyPattern", "primaryKey": "patternId", "requiredProperties": ["patternId", "citedIntelReportIds", "classificationMarking"]},
+    {"apiName": "IntelReport", "primaryKey": "reportId", "requiredProperties": ["reportId", "summary", "classificationMarking"]},
+    {"apiName": "ROERule", "primaryKey": "roeRuleId", "requiredProperties": ["roeRuleId", "text", "classificationMarking"]},
+    {"apiName": "LessonLearned", "primaryKey": "lessonId", "requiredProperties": ["lessonId", "missionId", "classificationMarking"]}
+  ],
+  "mandatoryProperty": "classificationMarking"
+}

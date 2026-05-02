@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "name": "scenario_generator",
+  "action": "GenerateRehearsalScenario",
+  "contract": {
+    "inputs": ["Mission", "EnemyPattern[]", "ROERule[]"],
+    "outputs": ["three RehearsalScenario variants", "distinct InsertionOption values", "three key decision moments"]
+  },
+  "guardrails": ["cite EnemyPattern IDs", "cite ROERule IDs", "never exceed mission classification ceiling"]
+}

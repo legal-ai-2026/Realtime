@@ -1,0 +1,32 @@
+[
+  {
+    "roe_rule_id": "roe-positive-id",
+    "title": "Positive Identification",
+    "text": "Effects require positive identification in the synthetic exercise lane.",
+    "prohibits": [
+      "effects without identification"
+    ],
+    "requires_human_approval": true,
+    "classification_marking": "UNCLASSIFIED"
+  },
+  {
+    "roe_rule_id": "roe-human-approval",
+    "title": "Human COA Approval Gate",
+    "text": "A commander must approve COA execution before any simulated effects escalation.",
+    "prohibits": [
+      "autonomous engagement"
+    ],
+    "requires_human_approval": true,
+    "classification_marking": "UNCLASSIFIED"
+  },
+  {
+    "roe_rule_id": "roe-civilian-separation",
+    "title": "Civilian Separation",
+    "text": "Training actions must preserve separation from synthetic civilian role players.",
+    "prohibits": [
+      "ignore collateral"
+    ],
+    "requires_human_approval": true,
+    "classification_marking": "UNCLASSIFIED"
+  }
+]

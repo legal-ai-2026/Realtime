@@ -1,0 +1,23 @@
+{
+  "version": "0.1.0",
+  "actionTypes": [
+    {
+      "apiName": "GenerateRehearsalScenario",
+      "inputs": ["missionId"],
+      "outputs": ["RehearsalScenario"],
+      "guards": ["classificationCeiling", "ROERule"]
+    },
+    {
+      "apiName": "ProposeCOA",
+      "inputs": ["missionId", "requestedBy"],
+      "outputs": ["COA"],
+      "guards": ["humanApprovalRequired", "roeStatus != Violation for approval"]
+    },
+    {
+      "apiName": "ExtractLessonsLearned",
+      "inputs": ["missionId", "aarText", "telemetry"],
+      "outputs": ["LessonLearned"],
+      "guards": ["syntheticDataOnly"]
+    }
+  ]
+}

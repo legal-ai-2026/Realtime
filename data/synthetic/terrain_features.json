@@ -1,0 +1,18 @@
+[
+  {
+    "feature_id": "terrain-raven-wadi",
+    "name": "Raven Wadi",
+    "feature_type": "dry creek bed",
+    "grid": "SYN 1200 5600",
+    "tactical_note": "Can mask dismounted movement but slows CASEVAC.",
+    "classification_marking": "UNCLASSIFIED"
+  },
+  {
+    "feature_id": "terrain-market-road",
+    "name": "Market Road",
+    "feature_type": "urban route",
+    "grid": "SYN 1250 5650",
+    "tactical_note": "Fast convoy access with obstruction risk.",
+    "classification_marking": "UNCLASSIFIED"
+  }
+]

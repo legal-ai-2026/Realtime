@@ -1,0 +1,9 @@
+{
+  "version": "0.1.0",
+  "name": "enemy_pattern_miner",
+  "contract": {
+    "inputs": ["IntelReport[]"],
+    "outputs": ["EnemyPattern[] with citedIntelReportIds"]
+  },
+  "guardrails": ["cite all source IntelReport IDs", "confidence between 0 and 1"]
+}

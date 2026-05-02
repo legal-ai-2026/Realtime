@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "name": "lessons_extractor",
+  "action": "ExtractLessonsLearned",
+  "contract": {
+    "inputs": ["synthetic AAR", "synthetic telemetry"],
+    "outputs": ["LessonLearned[]", "System 1 lessons payload", "System 2 outcomes payload"]
+  },
+  "guardrails": ["synthetic data only", "no real PII", "classificationMarking required"]
+}

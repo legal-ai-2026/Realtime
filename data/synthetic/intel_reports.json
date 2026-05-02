@@ -1,0 +1,18 @@
+[
+  {
+    "report_id": "intel-compound-iron-001",
+    "title": "Synthetic obstruction activity",
+    "summary": "Training report describes recurring vehicle obstructions near the market road.",
+    "observed_at": "2026-04-21T18:30:00Z",
+    "source_type": "SyntheticUAS",
+    "classification_marking": "CUI"
+  },
+  {
+    "report_id": "intel-compound-iron-002",
+    "title": "Synthetic pattern-of-life window",
+    "summary": "Training report identifies a low-civilian-density window before first light.",
+    "observed_at": "2026-04-22T02:15:00Z",
+    "source_type": "SyntheticHUMINT",
+    "classification_marking": "CUI"
+  }
+]

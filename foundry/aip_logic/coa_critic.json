@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "name": "coa_critic",
+  "action": "ProposeCOA",
+  "contract": {
+    "inputs": ["MissionContext", "COA draft"],
+    "outputs": ["riskScore", "roeStatus", "citedIntelReportIds", "citedRoeRuleIds"]
+  },
+  "guardrails": ["roeStatus=Violation cannot be approved", "preserve human COA approval gate"]
+}

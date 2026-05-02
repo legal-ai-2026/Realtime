@@ -1,0 +1,19 @@
+[
+  {
+    "batch_id": "outcomes-compound-iron-001",
+    "mission_id": "mission-compound-iron",
+    "produced_at": "2026-05-02T22:35:09.920974Z",
+    "outcomes": [
+      {
+        "eventId": "telemetry-compound-iron-001",
+        "phase": "Isolate",
+        "latencySeconds": 94
+      },
+      {
+        "eventId": "telemetry-compound-iron-002",
+        "phase": "Clear",
+        "roeStatus": "NeedsReview"
+      }
+    ]
+  }
+]

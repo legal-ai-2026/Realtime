@@ -1,0 +1,37 @@
+[
+  {
+    "soldier_id": "soldier-viper-31-actual",
+    "display_name": "SYNTHETIC Avery Stone",
+    "rank": "1LT",
+    "role": "Platoon Leader",
+    "unit_id": "unit-viper-31",
+    "qualifications": [
+      "Ranger",
+      "Joint Fires Observer"
+    ],
+    "classification_marking": "UNCLASSIFIED"
+  },
+  {
+    "soldier_id": "soldier-viper-31-bravo",
+    "display_name": "SYNTHETIC Morgan Hale",
+    "rank": "SSG",
+    "role": "Squad Leader",
+    "unit_id": "unit-viper-31",
+    "qualifications": [
+      "Combat Lifesaver"
+    ],
+    "classification_marking": "UNCLASSIFIED"
+  },
+  {
+    "soldier_id": "soldier-viper-31-comms",
+    "display_name": "SYNTHETIC Riley Quinn",
+    "rank": "SPC",
+    "role": "Radio Operator",
+    "unit_id": "unit-viper-31",
+    "qualifications": [
+      "SINCGARS",
+      "ATAK"
+    ],
+    "classification_marking": "UNCLASSIFIED"
+  }
+]
