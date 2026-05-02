@@ -55,6 +55,8 @@ PGVECTOR_ENABLED=true
 
 Prefer private connectivity from the app to the cluster, such as VPN, VPC peering, private load balancers, Tailscale, or WireGuard. If public endpoints are unavoidable, require TLS, strong credentials, IP allowlists, and firewall rules. Do not expose unauthenticated Redis or FalkorDB endpoints.
 
+Detailed manifests and run commands are documented in [docs/k8s-infra.md](docs/k8s-infra.md).
+
 ## Operational Posture
 
 All fixtures are synthetic and marked at or below simulated `UNCLASSIFIED` / `CUI` ceilings. Production controls such as CBAC, mTLS, DoD PKI, IL5/IL6 deployment, and RMF/cATO are documented targets and are not faked in local code. COA approval remains a human gate.
