@@ -56,6 +56,10 @@ def generate_rehearsal_scenarios(context: MissionContextResponse) -> list[Rehear
 
 def generate_coas(context: MissionContextResponse) -> list[COA]:
     scenarios = generate_rehearsal_scenarios(context)
+    return generate_coas_from_scenarios(context, scenarios)
+
+
+def generate_coas_from_scenarios(context: MissionContextResponse, scenarios: list[RehearsalScenario]) -> list[COA]:
     coas: list[COA] = []
     for index, scenario in enumerate(scenarios, start=1):
         summary = (
