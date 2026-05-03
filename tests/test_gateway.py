@@ -182,6 +182,30 @@ def test_review_coa_approves_stored_planning_run_coa() -> None:
     assert next(coa for coa in fetched.coas if coa.coa_id == target_coa.coa_id).state == COAState.APPROVED
 
 
+def test_review_coa_records_approval_and_update_events() -> None:
+    from spire_deploy.gateway.main import planning_run_store
+
+    proposed = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator"))
+    target_coa = proposed.coas[0]
+
+    review_coa(
+        proposed.run_id,
+        COAApprovalRequest(
+            coa_id=target_coa.coa_id,
+            reviewed_by="system3.commander",
+            decision=COAApprovalDecision.APPROVE,
+            justification="Human approval for rehearsal execution.",
+        ),
+    )
+
+    approval_events = planning_run_store.list_approval_events(run_id=proposed.run_id)
+    update_events = planning_run_store.list_update_events(object_type="COA", object_id=target_coa.coa_id)
+    assert approval_events[-1].coa_id == target_coa.coa_id
+    assert approval_events[-1].payload["afterState"] == COAState.APPROVED.value
+    assert update_events[-1].object_id == target_coa.coa_id
+    assert update_events[-1].source_refs
+
+
 def test_assignment_updates_in_memory_repository() -> None:
     response = assign_mission(
         MissionAssignmentRequest(

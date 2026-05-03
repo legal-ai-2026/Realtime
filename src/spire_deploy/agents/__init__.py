@@ -1,4 +1,13 @@
-from .contracts import AgentName, AgentResult, AgentStatus, COAProposalResponse, EvidenceRef, PlanningState
+from .contracts import (
+    AgentName,
+    AgentResult,
+    AgentStatus,
+    COAApprovalEvent,
+    COAProposalResponse,
+    EvidenceRef,
+    PlanningState,
+    PlanningUpdateEvent,
+)
 from .local import (
     COACriticAgent,
     EnemyPatternMinerAgent,
@@ -16,6 +25,7 @@ __all__ = [
     "AgentResult",
     "AgentStatus",
     "COACriticAgent",
+    "COAApprovalEvent",
     "COAProposalResponse",
     "EvidenceRef",
     "EnemyPatternMinerAgent",
@@ -26,6 +36,7 @@ __all__ = [
     "PlanningOrchestrator",
     "PlanningRunStore",
     "PlanningState",
+    "PlanningUpdateEvent",
     "RedisPlanningRunStore",
     "build_planning_run_store",
     "InMemoryPlanningRunStore",

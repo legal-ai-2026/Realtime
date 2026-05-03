@@ -7,7 +7,15 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from ..domain.models import COA, EnemyPattern, MissionContextResponse, RehearsalScenario, SourceRef, System3Model
+from ..domain.models import (
+    COA,
+    COAApprovalDecision,
+    EnemyPattern,
+    MissionContextResponse,
+    RehearsalScenario,
+    SourceRef,
+    System3Model,
+)
 from ..domain.provenance import context_source_refs, dedupe_source_refs
 
 
@@ -98,3 +106,28 @@ class COAProposalResponse(System3Model):
     rehearsal_scenarios: list[RehearsalScenario] = Field(default_factory=list)
     source_refs: list[SourceRef] = Field(default_factory=list)
     agent_trace: list[AgentResult] = Field(default_factory=list)
+
+
+class COAApprovalEvent(System3Model):
+    event_id: str = Field(default_factory=lambda: f"approval-{uuid4()}")
+    run_id: str
+    coa_id: str
+    reviewed_by: str
+    decision: COAApprovalDecision
+    justification: str
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    payload: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+
+
+class PlanningUpdateEvent(System3Model):
+    update_id: str = Field(default_factory=lambda: f"update-{uuid4()}")
+    app_id: str = "system3"
+    actor_id: str
+    object_type: str
+    object_id: str
+    operation: str
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    reason: str
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    payload: dict[str, str | int | float | bool | None] = Field(default_factory=dict)

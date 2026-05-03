@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException
 
-from ..agents import COAProposalResponse, MissionNotFoundError, PlanningOrchestrator, build_planning_run_store
+from ..agents import (
+    COAApprovalEvent,
+    COAProposalResponse,
+    MissionNotFoundError,
+    PlanningOrchestrator,
+    PlanningUpdateEvent,
+    build_planning_run_store,
+)
 from ..domain.models import (
     COAApprovalDecision,
     COAApprovalRequest,
@@ -90,6 +97,36 @@ def review_coa(run_id: str, request: COAApprovalRequest) -> COAApprovalResponse:
     reviewed = selected.model_copy(update={"state": new_state})
     updated_coas = [reviewed if coa.coa_id == request.coa_id else coa for coa in state.coas]
     planning_run_store.save(state.model_copy(update={"coas": updated_coas}))
+    planning_run_store.append_approval_event(
+        COAApprovalEvent(
+            run_id=run_id,
+            coa_id=reviewed.coa_id,
+            reviewed_by=request.reviewed_by,
+            decision=request.decision,
+            justification=request.justification,
+            source_refs=reviewed.source_refs,
+            payload={
+                "beforeState": selected.state.value,
+                "afterState": reviewed.state.value,
+                "missionId": reviewed.mission_id,
+            },
+        )
+    )
+    planning_run_store.append_update_event(
+        PlanningUpdateEvent(
+            actor_id=request.reviewed_by,
+            object_type="COA",
+            object_id=reviewed.coa_id,
+            operation=request.decision.value,
+            source_refs=reviewed.source_refs,
+            reason=request.justification,
+            payload={
+                "runId": run_id,
+                "beforeState": selected.state.value,
+                "afterState": reviewed.state.value,
+            },
+        )
+    )
 
     return COAApprovalResponse(
         run_id=run_id,
