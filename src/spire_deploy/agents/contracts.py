@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import Field
 
@@ -50,8 +52,10 @@ class AgentResult(System3Model):
 
 
 class PlanningState(System3Model):
+    run_id: str = Field(default_factory=lambda: f"planning-run-{uuid4()}")
     mission_id: str
     requested_by: str
+    produced_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     context: MissionContextResponse | None = None
     selected_enemy_patterns: list[EnemyPattern] = Field(default_factory=list)
     rehearsal_scenarios: list[RehearsalScenario] = Field(default_factory=list)
@@ -63,7 +67,9 @@ class PlanningState(System3Model):
 
     def to_response(self, include_rehearsal_scenarios: bool = True) -> "COAProposalResponse":
         return COAProposalResponse(
+            run_id=self.run_id,
             mission_id=self.mission_id,
+            produced_at=self.produced_at,
             coas=self.coas,
             rehearsal_scenarios=self.rehearsal_scenarios if include_rehearsal_scenarios else [],
             agent_trace=self.trace,
@@ -71,7 +77,9 @@ class PlanningState(System3Model):
 
 
 class COAProposalResponse(System3Model):
+    run_id: str
     mission_id: str
+    produced_at: datetime
     coas: list[COA]
     rehearsal_scenarios: list[RehearsalScenario] = Field(default_factory=list)
     agent_trace: list[AgentResult] = Field(default_factory=list)

@@ -15,6 +15,8 @@ def test_planning_orchestrator_runs_ordered_agent_trace() -> None:
         COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator")
     )
 
+    assert state.run_id.startswith("planning-run-")
+    assert state.produced_at.tzinfo is not None
     assert [result.agent_name for result in state.trace] == [
         AgentName.MISSION_CONTEXT,
         AgentName.ENEMY_PATTERN_MINER,

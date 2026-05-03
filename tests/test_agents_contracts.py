@@ -26,9 +26,13 @@ def test_planning_state_builds_response_with_optional_rehearsals() -> None:
 
     response = state.to_response(include_rehearsal_scenarios=False)
 
+    assert response.run_id == state.run_id
     assert response.mission_id == "mission-compound-iron"
+    assert response.produced_at == state.produced_at
     assert response.rehearsal_scenarios == []
-    assert response.model_dump(mode="json", by_alias=True)["agentTrace"] == []
+    encoded = response.model_dump(mode="json", by_alias=True)
+    assert encoded["runId"].startswith("planning-run-")
+    assert encoded["agentTrace"] == []
 
 
 def test_evidence_refs_reject_unknown_source_type() -> None:
