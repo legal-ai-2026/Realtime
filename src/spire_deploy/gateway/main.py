@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException
 
+from ..agents import MissionNotFoundError, PlanningOrchestrator
 from ..domain.models import COAProposeRequest, MissionAssignmentRequest
 from ..domain.repository import SyntheticRepository
-from ..logic.local_stubs import generate_coas, generate_rehearsal_scenarios
 from .auth import require_service_auth
 
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
 repository = SyntheticRepository()
+planning_orchestrator = PlanningOrchestrator(repository)
 
 
 @app.get("/v1/healthz")
@@ -37,9 +38,14 @@ def assign_mission(request: MissionAssignmentRequest):
 
 @app.post("/v1/coa/propose", dependencies=[Depends(require_service_auth)])
 def propose_coas(request: COAProposeRequest):
-    context = repository.mission_context(request.mission_id)
-    if context is None:
+    try:
+        state = planning_orchestrator.propose_coas(request)
+    except MissionNotFoundError as exc:
         raise HTTPException(status_code=404, detail="mission not found")
-    coas = generate_coas(context)
-    scenarios = generate_rehearsal_scenarios(context) if request.include_rehearsal_scenarios else []
-    return {"missionId": request.mission_id, "coas": coas, "rehearsalScenarios": scenarios}
+    scenarios = state.rehearsal_scenarios if request.include_rehearsal_scenarios else []
+    return {
+        "missionId": request.mission_id,
+        "coas": state.coas,
+        "rehearsalScenarios": scenarios,
+        "agentTrace": state.trace,
+    }

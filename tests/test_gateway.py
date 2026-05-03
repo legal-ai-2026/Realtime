@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
+from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
 from spire_deploy.gateway.main import assign_mission, healthz, mission_context, propose_coas
 from spire_deploy.domain.models import COAProposeRequest, MissionAssignmentRequest
@@ -51,6 +52,7 @@ def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
         "rehearsalScenarios": [
             scenario.model_dump(mode="json", by_alias=True) for scenario in payload["rehearsalScenarios"]
         ],
+        "agentTrace": [result.model_dump(mode="json", by_alias=True) for result in payload["agentTrace"]],
     }
     assert len(encoded["coas"]) == 3
     assert len(encoded["rehearsalScenarios"]) == 3
@@ -60,6 +62,30 @@ def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
         "DismountedPatrol",
     }
     assert all("roeStatus" in coa for coa in encoded["coas"])
+    assert [result["agentName"] for result in encoded["agentTrace"]] == [
+        AgentName.MISSION_CONTEXT.value,
+        AgentName.ENEMY_PATTERN_MINER.value,
+        AgentName.SCENARIO_GENERATOR.value,
+        AgentName.COA_CRITIC.value,
+    ]
+
+
+def test_propose_coas_can_hide_rehearsals_without_skipping_agent_trace() -> None:
+    payload = propose_coas(
+        COAProposeRequest(
+            mission_id="mission-compound-iron",
+            requested_by="system3.operator",
+            include_rehearsal_scenarios=False,
+        )
+    )
+    assert len(payload["coas"]) == 3
+    assert payload["rehearsalScenarios"] == []
+    assert [result.agent_name for result in payload["agentTrace"]] == [
+        AgentName.MISSION_CONTEXT,
+        AgentName.ENEMY_PATTERN_MINER,
+        AgentName.SCENARIO_GENERATOR,
+        AgentName.COA_CRITIC,
+    ]
 
 
 def test_assignment_updates_in_memory_repository() -> None:
