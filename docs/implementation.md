@@ -5,6 +5,7 @@ The Python package lives in `src/spire_deploy/`.
 - `agents/contracts.py` contains shared planning state, evidence references, agent result models, and typed COA proposal responses.
 - `agents/local.py` implements deterministic local planning and guardrail agents.
 - `agents/orchestrator.py` runs the COA planning workflow in order.
+- `agents/store.py` defines the planning run storage boundary and current in-memory implementation.
 - `domain/models.py` contains Pydantic models and enum validation.
 - `domain/repository.py` loads deterministic synthetic fixtures.
 - `logic/local_stubs.py` contains deterministic logic helpers used by local agents and tests.

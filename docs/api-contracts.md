@@ -14,13 +14,28 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /v1/mission-context/{missionId}`
 - `POST /v1/mission/assignment`
 - `POST /v1/coa/propose`
+- `GET /v1/coa/proposals/{runId}`
+- `POST /v1/coa/proposals/{runId}/approval`
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 
+- `runId`
 - `missionId`
+- `producedAt`
 - `coas`
 - `rehearsalScenarios`, empty when `includeRehearsalScenarios` is false
 - `agentTrace`, with one result per planning agent, including guardrail warnings and metrics
+
+`GET /v1/coa/proposals/{runId}` returns the stored full `COAProposalResponse`.
+
+`POST /v1/coa/proposals/{runId}/approval` accepts `COAApprovalRequest`:
+
+- `coaId`
+- `reviewedBy`
+- `decision`, either `Approve` or `Reject`
+- `justification`
+
+It returns `COAApprovalResponse` and updates the stored COA state. COAs with `roeStatus=Violation` cannot be approved.
 
 ## Outbound Webhooks
 

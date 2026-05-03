@@ -8,9 +8,11 @@ The operational local flow is:
 2. Require `X-API-Key` using the `SYSTEM3_API_KEY` environment variable.
 3. Serve mission context through `GET /v1/mission-context/{missionId}`.
 4. Run the planning agent workflow through `POST /v1/coa/propose`.
-5. Produce three deterministic COA drafts, rehearsal scenarios, and an auditable agent trace.
-6. Extract lessons and deployment outcomes for outbound webhook delivery.
-7. Keep Foundry Ontology and AIP Logic definitions in `foundry/` until Developer Tier credentials are available.
+5. Produce three deterministic COA drafts, rehearsal scenarios, a `runId`, and an auditable agent trace.
+6. Store the planning run in the local run store for lookup and human review.
+7. Apply human approval or rejection through the COA approval endpoint.
+8. Extract lessons and deployment outcomes for outbound webhook delivery.
+9. Keep Foundry Ontology and AIP Logic definitions in `foundry/` until Developer Tier credentials are available.
 
 The planning workflow currently uses five local deterministic agents:
 
