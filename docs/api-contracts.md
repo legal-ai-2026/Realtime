@@ -1,5 +1,7 @@
 # API Contracts
 
+Frontend implementation guidance lives in [frontend-integration.md](frontend-integration.md).
+
 ## Authentication
 
 Operational endpoints require:

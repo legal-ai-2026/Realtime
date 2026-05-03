@@ -1,0 +1,619 @@
+# Frontend Integration Guide
+
+This guide is for a frontend that consumes the System 3 Operations Gateway. The frontend should act as a mission/training-state console: it sends stable IDs and field evidence, displays grounded state estimates and recommendations, and routes consequential changes through human approval.
+
+System 3 is not a chatbot and does not infer soldier thoughts. It estimates mission and human-performance state from observable proxies and always exposes evidence, uncertainty, policy checks, and approval state.
+
+## Runtime Contract
+
+Local API service:
+
+```text
+uvicorn spire_deploy.gateway.main:app --reload
+```
+
+Default local URL:
+
+```text
+http://127.0.0.1:8000
+```
+
+Required header for operational endpoints:
+
+```http
+X-API-Key: <SYSTEM3_API_KEY>
+```
+
+Public endpoint:
+
+```http
+GET /v1/healthz
+```
+
+Protected endpoints:
+
+```http
+GET  /v1/healthz/infrastructure
+GET  /v1/mission-context/{missionId}
+POST /v1/mission/assignment
+POST /v1/evidence/ingest
+GET  /v1/mission-state/{missionId}
+POST /v1/scenario-injects/{recommendationId}/approval
+POST /v1/lessons-learned/capture
+POST /v1/coa/propose
+GET  /v1/coa/proposals/{runId}
+GET  /v1/coa/proposals/{runId}/approval-events
+POST /v1/coa/proposals/{runId}/approval
+GET  /v1/update-events
+```
+
+API JSON uses `camelCase`. Python source models use `snake_case`, but frontend payloads and responses use aliases like `missionId`, `stateEstimate`, `sourceRefs`, and `classificationMarking`.
+
+## Frontend Responsibilities
+
+The frontend should:
+
+- Send IDs, not assembled operational context. For example send `missionId`, `runId`, `coaId`, `recommendationId`, and `approvedInjectId`.
+- Display source references, evidence bundles, uncertainty, confidence, policy checks, and classification markings near generated outputs.
+- Preserve the human approval gate for COAs and scenario injects.
+- Offer approve, reject, and defer/hold-current-state style workflows rather than one-click automation.
+- Never label latent state as a soldier thought or intent. Use labels like `fatigue load`, `communication degradation`, `situational confusion`, and `leadership stress`.
+- Treat Redis/in-memory state as local/demo state. When `DATABASE_URL` is configured, Postgres is the durable backend for planning runs and ledgers.
+
+## Recommended Screens
+
+### Mission Dashboard
+
+Load:
+
+```http
+GET /v1/mission-context/{missionId}
+GET /v1/mission-state/{missionId}
+```
+
+Show:
+
+- mission name, objective, phase, area of operations, classification ceiling
+- assigned soldiers by ID/name/rank/role
+- ROE rules and intel report summaries
+- latest mission-state metric cards
+- active recommendation cards
+- audit/update drawer fed by `GET /v1/update-events`
+
+If no mission state exists yet, `GET /v1/mission-state/{missionId}` returns `404`; show an empty state prompting evidence ingest.
+
+### Evidence Ingest Panel
+
+Submit typed field evidence:
+
+```http
+POST /v1/evidence/ingest
+```
+
+Request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "reportedBy": "instructor.viper",
+  "sourceType": "InstructorObservation",
+  "evidenceText": "Radio acknowledgement was garbled and delayed decision handoff slowed movement.",
+  "sourceRefs": [],
+  "classificationMarking": "UNCLASSIFIED"
+}
+```
+
+Response:
+
+```json
+{
+  "evidenceId": "evidence-...",
+  "missionId": "mission-compound-iron",
+  "observations": [],
+  "stateEstimate": {
+    "stateEstimateId": "state-estimate-...",
+    "missionId": "mission-compound-iron",
+    "producedAt": "2026-05-03T00:00:00Z",
+    "metrics": [],
+    "sourceRefs": [],
+    "classificationMarking": "UNCLASSIFIED"
+  },
+  "recommendations": []
+}
+```
+
+The frontend should immediately update:
+
+- observation list
+- state metric panel
+- recommendation cards
+- update ledger drawer
+
+### Mission-State Panel
+
+State estimates include metrics like:
+
+```json
+{
+  "dimension": "CommunicationDegradation",
+  "score": 0.55,
+  "confidence": 0.62,
+  "rationale": "CommunicationDegradation score 0.55 from observable proxies: Communications, Leadership.",
+  "sourceRefs": []
+}
+```
+
+Display:
+
+- `score` as the current burden/risk level
+- `confidence` separately from score
+- `rationale` as explanation text
+- source refs in an expandable evidence drawer
+
+Suggested UI labels:
+
+```text
+Fatigue load
+Communication degradation
+Situational confusion
+Leadership stress
+Tempo loss
+Safety margin risk
+```
+
+Avoid labels like:
+
+```text
+What the soldier is thinking
+Intent inferred
+Mindset detected
+```
+
+### Scenario-Inject Recommendation Cards
+
+Each evidence ingest returns three recommendation alternatives:
+
+- `RecommendedChange`
+- `SaferFallback`
+- `HoldCurrentState`
+
+Each card should show:
+
+- title
+- recommendation kind
+- scenario family
+- training objective
+- summary
+- expected learning value
+- safety risk
+- confidence
+- state
+- policy checks
+- evidence bundle
+- classification marking
+
+Recommendation approval:
+
+```http
+POST /v1/scenario-injects/{recommendationId}/approval
+```
+
+Approve request:
+
+```json
+{
+  "recommendationId": "scenario-rec-...",
+  "reviewedBy": "commander.viper",
+  "decision": "Approve",
+  "justification": "Approved bounded communications inject."
+}
+```
+
+Reject request:
+
+```json
+{
+  "recommendationId": "scenario-rec-...",
+  "reviewedBy": "commander.viper",
+  "decision": "Reject",
+  "justification": "Not appropriate for current safety posture."
+}
+```
+
+Approval response:
+
+```json
+{
+  "injectId": "inject-...",
+  "recommendation": {
+    "recommendationId": "scenario-rec-...",
+    "state": "Approved"
+  },
+  "reviewedBy": "commander.viper",
+  "decision": "Approve",
+  "justification": "Approved bounded communications inject."
+}
+```
+
+If approval succeeds, store `injectId`; it is required for lesson capture.
+
+If policy checks fail, the backend returns `400`. The frontend should keep the card in `Proposed` state and show the failed policy checks.
+
+### Lesson Capture
+
+After an approved scenario inject and AAR note:
+
+```http
+POST /v1/lessons-learned/capture
+```
+
+Request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "approvedInjectId": "inject-...",
+  "recordedBy": "instructor.viper",
+  "aarNote": "Team recovered comms discipline after explicit confirmation checks.",
+  "classificationMarking": "UNCLASSIFIED"
+}
+```
+
+Response:
+
+```json
+{
+  "lesson": {
+    "lessonId": "lesson-mission-compound-iron-...",
+    "missionId": "mission-compound-iron",
+    "category": "Communications",
+    "severity": "Medium",
+    "observation": "Team recovered comms discipline after explicit confirmation checks.",
+    "recommendation": "Next rehearsal should account for CommunicationsLoss effects observed during approved inject inject-....",
+    "sourceEventId": "inject-...",
+    "classificationMarking": "UNCLASSIFIED"
+  },
+  "sourceRefs": []
+}
+```
+
+### COA Planning
+
+COA proposal:
+
+```http
+POST /v1/coa/propose
+```
+
+Request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "requestedBy": "operator.id",
+  "includeRehearsalScenarios": true,
+  "sourceRefs": []
+}
+```
+
+Response includes:
+
+- `runId`
+- `missionId`
+- `producedAt`
+- `coas`
+- `rehearsalScenarios`
+- `sourceRefs`
+- `agentTrace`
+
+The frontend should persist `runId` in route state or URL state. Fetch stored full proposal:
+
+```http
+GET /v1/coa/proposals/{runId}
+```
+
+COA approval:
+
+```http
+POST /v1/coa/proposals/{runId}/approval
+```
+
+Request:
+
+```json
+{
+  "coaId": "coa-mission-compound-iron-1",
+  "reviewedBy": "commander.id",
+  "decision": "Approve",
+  "justification": "Approved after human review."
+}
+```
+
+Approval is blocked for `roeStatus=Violation`.
+
+### Audit And Update Ledgers
+
+COA approval ledger:
+
+```http
+GET /v1/coa/proposals/{runId}/approval-events?limit=100
+```
+
+Generic update ledger:
+
+```http
+GET /v1/update-events?objectType=ScenarioInject&objectId=inject-...&limit=100
+GET /v1/update-events?objectType=MissionStateEstimate&objectId=state-estimate-...&limit=100
+GET /v1/update-events?objectType=LessonLearned&objectId=lesson-...&limit=100
+```
+
+Use update events to populate an audit drawer. Each event contains:
+
+- `updateId`
+- `appId`
+- `actorId`
+- `objectType`
+- `objectId`
+- `operation`
+- `sourceRefs`
+- `reason`
+- `occurredAt`
+- `payload`
+
+## TypeScript Shapes
+
+Use these as frontend starter types. Keep them close to the OpenAPI schema generated by FastAPI.
+
+```ts
+export type ClassificationMarking = "UNCLASSIFIED" | "CUI" | "FOUO";
+export type ApprovalDecision = "Approve" | "Reject";
+export type RecommendationKind = "RecommendedChange" | "SaferFallback" | "HoldCurrentState";
+export type ScenarioInjectState = "Proposed" | "Approved" | "Rejected" | "Deferred";
+
+export interface SourceRef {
+  sourceSystem: string;
+  objectType: string;
+  objectId: string;
+  locator: string;
+  role?: string | null;
+  recordVersion?: number | null;
+  recordHash?: string | null;
+  sourceHash?: string | null;
+  fieldPath?: string | null;
+}
+
+export interface PolicyCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface FieldEvidenceInput {
+  missionId: string;
+  reportedBy: string;
+  evidenceText: string;
+  sourceType:
+    | "VoiceNote"
+    | "SITREP"
+    | "AARNote"
+    | "Checklist"
+    | "Telemetry"
+    | "Weather"
+    | "InstructorObservation";
+  observedAt?: string;
+  sourceRefs?: SourceRef[];
+  classificationMarking?: ClassificationMarking;
+}
+
+export interface Observation {
+  observationId: string;
+  missionId: string;
+  observationType:
+    | "Communications"
+    | "Navigation"
+    | "Fatigue"
+    | "Leadership"
+    | "Tempo"
+    | "Safety"
+    | "Weather"
+    | "TaskPerformance";
+  summary: string;
+  confidence: number;
+  sourceRefs: SourceRef[];
+  classificationMarking: ClassificationMarking;
+}
+
+export interface StateMetric {
+  dimension:
+    | "FatigueLoad"
+    | "CommunicationDegradation"
+    | "SituationalConfusion"
+    | "LeadershipStress"
+    | "TempoLoss"
+    | "SafetyMarginRisk";
+  score: number;
+  confidence: number;
+  rationale: string;
+  sourceRefs: SourceRef[];
+}
+
+export interface MissionStateEstimate {
+  stateEstimateId: string;
+  missionId: string;
+  producedAt: string;
+  metrics: StateMetric[];
+  sourceRefs: SourceRef[];
+  classificationMarking: ClassificationMarking;
+}
+
+export interface EvidenceBundle {
+  observationIds: string[];
+  stateEstimateId: string;
+  sourceRefs: SourceRef[];
+  uncertainty: number;
+  policyChecks: PolicyCheck[];
+}
+
+export interface ScenarioInjectRecommendation {
+  recommendationId: string;
+  missionId: string;
+  title: string;
+  scenarioFamily: string;
+  recommendationKind: RecommendationKind;
+  trainingObjective: string;
+  summary: string;
+  expectedLearningValue: number;
+  safetyRisk: number;
+  confidence: number;
+  state: ScenarioInjectState;
+  evidenceBundle: EvidenceBundle;
+  sourceRefs: SourceRef[];
+  classificationMarking: ClassificationMarking;
+}
+
+export interface EvidenceIngestResponse {
+  evidenceId: string;
+  missionId: string;
+  observations: Observation[];
+  stateEstimate: MissionStateEstimate;
+  recommendations: ScenarioInjectRecommendation[];
+}
+
+export interface ScenarioInjectApprovalRequest {
+  recommendationId: string;
+  reviewedBy: string;
+  decision: ApprovalDecision;
+  justification: string;
+}
+
+export interface ScenarioInjectApprovalResponse {
+  injectId?: string | null;
+  recommendation: ScenarioInjectRecommendation;
+  reviewedBy: string;
+  decision: ApprovalDecision;
+  justification: string;
+}
+```
+
+## Fetch Wrapper
+
+```ts
+const API_BASE_URL = import.meta.env.VITE_SYSTEM3_API_URL ?? "http://127.0.0.1:8000";
+const API_KEY = import.meta.env.VITE_SYSTEM3_API_KEY;
+
+export async function system3Fetch<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": API_KEY,
+      ...(options.headers ?? {}),
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `System 3 request failed: ${response.status}`);
+  }
+
+  return response.json() as Promise<T>;
+}
+```
+
+Example ingest call:
+
+```ts
+export function ingestEvidence(input: FieldEvidenceInput) {
+  return system3Fetch<EvidenceIngestResponse>("/v1/evidence/ingest", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+```
+
+Example approval call:
+
+```ts
+export function approveScenarioInject(input: ScenarioInjectApprovalRequest) {
+  return system3Fetch<ScenarioInjectApprovalResponse>(
+    `/v1/scenario-injects/${input.recommendationId}/approval`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+```
+
+## Error Handling
+
+Expected frontend behavior:
+
+- `401`: prompt operator to configure or refresh API key.
+- `404 mission not found`: show mission selector or missing mission state.
+- `404 mission state not found`: show empty state and evidence-ingest prompt.
+- `404 recommendation not found`: refresh recommendations; the item may be stale.
+- `400 recommendation ID mismatch`: frontend routing/state bug; keep modal open and reload item.
+- `400 scenario inject has failed policy checks`: show failed checks and disable approve.
+- `400 ROE violations cannot be approved`: show COA as blocked for approval.
+
+FastAPI error shape is usually:
+
+```json
+{
+  "detail": "mission not found"
+}
+```
+
+## State Management Guidance
+
+Recommended client-side caches:
+
+- `missionContextById`
+- `latestMissionStateByMissionId`
+- `recommendationsByMissionId`
+- `coaProposalByRunId`
+- `updateEventsByObject`
+
+Invalidate/refetch:
+
+- after `POST /v1/evidence/ingest`, refresh latest mission state and update events
+- after scenario-inject approval, refresh update events for `ScenarioInject`
+- after lesson capture, refresh update events for `LessonLearned`
+- after COA approval, refetch proposal and approval events
+
+Avoid relying on array position for durable identity. Use:
+
+- `evidenceId`
+- `observationId`
+- `stateEstimateId`
+- `recommendationId`
+- `injectId`
+- `runId`
+- `coaId`
+- `lessonId`
+
+## Demo Flow
+
+1. Load `GET /v1/mission-context/mission-compound-iron`.
+2. Try `GET /v1/mission-state/mission-compound-iron`; show empty state if `404`.
+3. Submit field evidence with `POST /v1/evidence/ingest`.
+4. Show observations, state metrics, and three recommendation cards.
+5. Open evidence drawer for the recommended change.
+6. Approve one scenario inject with `POST /v1/scenario-injects/{recommendationId}/approval`.
+7. Show update event for the created `ScenarioInject`.
+8. Capture an AAR note with `POST /v1/lessons-learned/capture`.
+9. Show the `LessonLearned` event and source refs.
+10. Optionally generate COAs with `POST /v1/coa/propose` and approve through the COA review flow.
+
+## Security And Compliance Notes
+
+- Do not store real secrets in frontend source.
+- For local demos, use `.env.local` or equivalent frontend env files ignored by git.
+- Production auth should move beyond static API keys; local code currently documents mTLS/identity controls as target posture only.
+- Always display `classificationMarking` on mission, evidence-derived state, recommendations, COAs, and lessons.
+- Do not show sensitive source refs to users who are not allowed to see them once access control is added.
+- Treat generated recommendations as decision support. The frontend should visually keep the human reviewer in control.

@@ -36,7 +36,7 @@ PGVECTOR_ENABLED=true
 Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. Without `DATABASE_URL`, planning runs use Redis when `REDIS_URL` is configured and otherwise fall back to in-memory storage.
 When `DATABASE_URL` is configured, planning runs, generated agent outputs, COAs, rehearsal scenarios, approval events, and update events are persisted in Postgres. If both `DATABASE_URL` and `REDIS_URL` are configured, Postgres is the durable store and Redis is used as a best-effort cache/checkpoint.
 
-For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
+For frontend integration, use [docs/frontend-integration.md](docs/frontend-integration.md). For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
 
 ## Agentic Planning
 
