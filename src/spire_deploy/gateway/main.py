@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException
 
-from ..agents import COAProposalResponse, MissionNotFoundError, PlanningOrchestrator
+from ..agents import COAProposalResponse, InMemoryPlanningRunStore, MissionNotFoundError, PlanningOrchestrator
 from ..domain.models import COAProposeRequest, MissionAssignmentRequest
 from ..domain.repository import SyntheticRepository
 from .auth import require_service_auth
@@ -10,6 +10,7 @@ from .auth import require_service_auth
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
 repository = SyntheticRepository()
 planning_orchestrator = PlanningOrchestrator(repository)
+planning_run_store = InMemoryPlanningRunStore()
 
 
 @app.get("/v1/healthz")
@@ -42,4 +43,13 @@ def propose_coas(request: COAProposeRequest) -> COAProposalResponse:
         state = planning_orchestrator.propose_coas(request)
     except MissionNotFoundError as exc:
         raise HTTPException(status_code=404, detail="mission not found")
+    state = planning_run_store.save(state)
     return state.to_response(include_rehearsal_scenarios=request.include_rehearsal_scenarios)
+
+
+@app.get("/v1/coa/proposals/{run_id}", response_model=COAProposalResponse, dependencies=[Depends(require_service_auth)])
+def get_coa_proposal(run_id: str) -> COAProposalResponse:
+    state = planning_run_store.get(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="planning run not found")
+    return state.to_response(include_rehearsal_scenarios=True)

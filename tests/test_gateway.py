@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
-from spire_deploy.gateway.main import assign_mission, healthz, mission_context, propose_coas
+from spire_deploy.gateway.main import assign_mission, get_coa_proposal, healthz, mission_context, propose_coas
 from spire_deploy.domain.models import COAProposeRequest, MissionAssignmentRequest
 
 pytestmark = pytest.mark.usefixtures("service_api_key")
@@ -88,6 +88,22 @@ def test_propose_coas_can_hide_rehearsals_without_skipping_agent_trace() -> None
         AgentName.COA_CRITIC,
         AgentName.PLANNING_GUARD,
     ]
+
+
+def test_coa_proposal_lookup_returns_stored_full_response() -> None:
+    proposed = propose_coas(
+        COAProposeRequest(
+            mission_id="mission-compound-iron",
+            requested_by="system3.operator",
+            include_rehearsal_scenarios=False,
+        )
+    )
+
+    fetched = get_coa_proposal(proposed.run_id)
+
+    assert fetched.run_id == proposed.run_id
+    assert len(fetched.coas) == 3
+    assert len(fetched.rehearsal_scenarios) == 3
 
 
 def test_assignment_updates_in_memory_repository() -> None:
