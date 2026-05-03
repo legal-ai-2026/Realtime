@@ -19,6 +19,10 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
             "OPENAI_API_KEY": "openai-key",
             "OPENAI_MODEL": "gpt-5.4-mini",
             "OPENAI_BASE_URL": "https://api.openai.com/v1",
+            "FOUNDRY_URL": "https://example.palantirfoundry.com",
+            "FOUNDRY_OSDK_MODULE": "system3_osdk",
+            "FOUNDRY_CLIENT_ID": "foundry-client",
+            "FOUNDRY_CLIENT_SECRET": "foundry-secret",
             "DATABASE_URL": "postgresql://system3:pass@postgres:5432/system3",
             "PGVECTOR_CONNECTION_STRING": "postgresql+psycopg://system3:pass@postgres:5432/system3",
             "REDIS_URL": "redis://:pass@redis:6379/0",
@@ -42,7 +46,9 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
     assert settings.openai_api_key == "openai-key"
     assert settings.openai_model == "gpt-5.4-mini"
     assert settings.openai_base_url == "https://api.openai.com/v1"
-    assert settings.configured_backends == {"postgres", "redis", "falkordb", "pgvector"}
+    assert settings.foundry_url == "https://example.palantirfoundry.com"
+    assert settings.foundry_osdk_module == "system3_osdk"
+    assert settings.configured_backends == {"postgres", "redis", "falkordb", "pgvector", "foundry"}
     assert settings.postgres_port == 5432
     assert settings.redis_port == 6379
     assert settings.falkordb_browser_url == "http://falkordb:3000"
@@ -65,6 +71,9 @@ def test_redacted_summary_hides_url_passwords() -> None:
             "DATABASE_URL": "postgresql://system3:secret@postgres:5432/system3",
             "REDIS_URL": "redis://:secret@redis:6379/0",
             "FALKORDB_URL": "redis://:secret@falkordb:6379",
+            "FOUNDRY_URL": "https://example.palantirfoundry.com",
+            "FOUNDRY_OSDK_MODULE": "system3_osdk",
+            "FOUNDRY_TOKEN": "foundry-token",
         }
     )
 
@@ -74,6 +83,8 @@ def test_redacted_summary_hides_url_passwords() -> None:
     assert summary["redis_url"] == "redis://***@redis:6379/0"
     assert summary["falkordb_url"] == "redis://***@falkordb:6379"
     assert summary["openai_configured"] is False
+    assert summary["foundry_url"] == "https://example.palantirfoundry.com"
+    assert summary["foundry_token_configured"] is True
 
 
 def test_load_settings_rejects_invalid_backend_urls() -> None:

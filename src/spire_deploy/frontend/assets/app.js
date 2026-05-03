@@ -43,7 +43,9 @@ function cacheDom() {
     "classificationInput",
     "evidenceForm",
     "evidenceTextInput",
+    "calibrationTextInput",
     "refreshButton",
+    "captureCalibrationButton",
     "generateCoaButton",
     "agenticAdaptButton",
     "eventsButton",
@@ -59,6 +61,7 @@ function cacheDom() {
     "stateTime",
     "metricsGrid",
     "observationsList",
+    "calibrationList",
     "recommendationsList",
     "approvedInjectsList",
     "lessonsList",
@@ -99,6 +102,10 @@ function bindEvents() {
   dom.evidenceForm.addEventListener("submit", (event) => {
     event.preventDefault();
     ingestEvidence();
+  });
+  dom.captureCalibrationButton.addEventListener("click", () => {
+    syncSettings();
+    captureTeamCalibration();
   });
   dom.generateCoaButton.addEventListener("click", () => {
     syncSettings();
@@ -244,6 +251,36 @@ async function captureLesson(injectRecord) {
   }
 }
 
+async function captureTeamCalibration() {
+  if (!appState.apiKey) {
+    showToast("API key is required.", true);
+    return;
+  }
+  const observationSummary = dom.calibrationTextInput.value.trim();
+  if (!observationSummary) {
+    showToast("Calibration observation is required.", true);
+    return;
+  }
+  const teamId = appState.dashboard?.missionContext?.unit?.unitId || "team-viper-31";
+  try {
+    await api("/v1/team-calibration/capture", {
+      method: "POST",
+      body: JSON.stringify({
+        missionId: appState.missionId,
+        teamId,
+        recordedBy: appState.actor,
+        observationSummary,
+        sourceRefs: [],
+        classificationMarking: dom.classificationInput.value,
+      }),
+    });
+    await refreshDashboard();
+    showToast("Team calibration captured.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
 async function generateCoas() {
   if (!appState.apiKey) {
     showToast("API key is required.", true);
@@ -342,6 +379,7 @@ function renderDashboard() {
   renderTeam(dashboard?.missionContext?.assignedSoldiers || []);
   renderPhases(mission?.phases || []);
   renderMetrics(dashboard?.latestState?.metrics || []);
+  renderTeamCalibration(dashboard?.latestTeamCalibration || null);
   renderObservations(dashboard?.observations || []);
   renderRecommendations(dashboard?.recommendations || []);
   renderApprovedInjects(dashboard?.approvedInjects || []);
@@ -353,6 +391,7 @@ function renderEmpty() {
   renderTeam([]);
   renderPhases([]);
   renderMetrics([]);
+  renderTeamCalibration(null);
   renderObservations([]);
   renderRecommendations([]);
   renderApprovedInjects([]);
@@ -440,6 +479,34 @@ function renderMetrics(metrics) {
       ]),
     );
   });
+}
+
+function renderTeamCalibration(snapshot) {
+  clear(dom.calibrationList);
+  if (!snapshot) {
+    dom.calibrationList.append(empty("No team calibration captured."));
+    return;
+  }
+  dom.calibrationList.append(
+    elem("article", { className: "rec-card" }, [
+      elem("div", { className: "card-title" }, [
+        elem("h3", { text: formatEnum(snapshot.pressureGuidance) }),
+        elem("span", { className: "pill proposed", text: snapshot.teamId }),
+      ]),
+      elem("p", { text: snapshot.recommendedNextObservation }),
+      elem(
+        "div",
+        { className: "calibration-metrics" },
+        (snapshot.metrics || []).map((metric) =>
+          elem("div", { className: "calibration-metric" }, [
+            elem("strong", { text: formatEnum(metric.dimension) }),
+            elem("span", { text: Number(metric.score || 0).toFixed(2) }),
+            elem("small", { text: formatEnum(metric.trend) }),
+          ]),
+        ),
+      ),
+    ]),
+  );
 }
 
 function renderObservations(observations) {

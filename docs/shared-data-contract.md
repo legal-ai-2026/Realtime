@@ -193,7 +193,7 @@ Project details for the other applications:
 - Current canonical-read implementation: `SyntheticRepository`, backed by `data/synthetic/`.
 - Current durable store: Postgres when `DATABASE_URL` is set.
 - Current checkpoint/cache store: Redis when `REDIS_URL` is set, otherwise in-memory.
-- Current graph/vector usage: configured and health-checkable, but not yet in the recommendation path.
+- Current graph/vector usage: configured and health-checkable; mission-scoped decision-context retrieval is wired into COA proposal source refs, with local synthetic retrieval until live pgvector/FalkorDB adapters are added.
 - Primary stable run ID: `planning-run-{uuid}`.
 - Primary derived output IDs: `coa-{missionId}-{seq}` and `scenario-{missionId}-{seq}`.
 - Authentication: `X-API-Key` must match `SYSTEM3_API_KEY`.

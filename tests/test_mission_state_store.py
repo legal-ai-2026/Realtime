@@ -8,6 +8,7 @@ from spire_deploy.domain.models import (
     FieldEvidenceInput,
     LessonCaptureRequest,
     ScenarioInjectState,
+    TeamCalibrationCaptureRequest,
 )
 from spire_deploy.domain.repository import SyntheticRepository
 from spire_deploy.logic import (
@@ -17,6 +18,8 @@ from spire_deploy.logic import (
     capture_lesson,
     field_evidence_from_request,
     process_field_evidence,
+    signals_from_team_calibration,
+    build_team_calibration_snapshot,
 )
 
 
@@ -39,6 +42,14 @@ def test_memory_mission_state_store_round_trips_evidence_state_inject_and_lesson
 
     store.store_approved_inject("inject-test", approved)
     store.store_lesson(lesson)
+    signal = _sample_team_calibration_signal()
+    snapshot = build_team_calibration_snapshot(
+        SyntheticRepository().mission_context("mission-compound-iron"),
+        team_id=signal.team_id,
+        signals=[signal],
+    )
+    store.store_team_calibration_signal(signal)
+    store.store_team_calibration_snapshot(snapshot)
 
     assert store.get_evidence(evidence.evidence_id) == evidence
     assert store.get_ingest(response.evidence_id) == response
@@ -55,6 +66,8 @@ def test_memory_mission_state_store_round_trips_evidence_state_inject_and_lesson
     assert store.list_scenario_inject_records(response.mission_id)[0].inject_id == "inject-test"
     assert store.get_lesson(lesson.lesson.lesson_id) == lesson
     assert store.list_lessons(response.mission_id) == [lesson]
+    assert store.list_team_calibration_signals(response.mission_id, team_id=signal.team_id) == [signal]
+    assert store.latest_team_calibration_snapshot(response.mission_id, team_id=signal.team_id) == snapshot
 
     fetched = store.get_ingest(response.evidence_id)
     assert fetched is not response
@@ -79,6 +92,14 @@ def test_postgres_mission_state_store_persists_closed_loop_payloads() -> None:
     )
     store.store_approved_inject("inject-test", approved)
     store.store_lesson(lesson)
+    signal = _sample_team_calibration_signal()
+    snapshot = build_team_calibration_snapshot(
+        SyntheticRepository().mission_context("mission-compound-iron"),
+        team_id=signal.team_id,
+        signals=[signal],
+    )
+    store.store_team_calibration_signal(signal)
+    store.store_team_calibration_snapshot(snapshot)
 
     assert store.get_evidence(evidence.evidence_id) == evidence
     assert store.get_ingest(response.evidence_id) == response
@@ -92,6 +113,8 @@ def test_postgres_mission_state_store_persists_closed_loop_payloads() -> None:
     assert store.get_scenario_inject_record("inject-test").recommendation == approved
     assert store.list_scenario_inject_records(response.mission_id)[0].inject_id == "inject-test"
     assert store.get_lesson(lesson.lesson.lesson_id) == lesson
+    assert store.list_team_calibration_signals(response.mission_id, team_id=signal.team_id) == [signal]
+    assert store.latest_team_calibration_snapshot(response.mission_id, team_id=signal.team_id) == snapshot
     assert any("create table if not exists field_evidence" in statement for statement in connection.statements)
 
 
@@ -124,6 +147,18 @@ def _sample_ingest_response():
     return request, process_field_evidence(request, context)
 
 
+def _sample_team_calibration_signal():
+    context = SyntheticRepository().mission_context("mission-compound-iron")
+    assert context is not None
+    request = TeamCalibrationCaptureRequest(
+        mission_id="mission-compound-iron",
+        team_id="team-viper-31",
+        recorded_by="instructor.viper",
+        observation_summary="Radio acknowledgement was garbled but the team recovered with confirmation checks.",
+    )
+    return signals_from_team_calibration(request, context)[0]
+
+
 class FakeMissionStatePostgresConnection:
     def __init__(self) -> None:
         self.field_evidence: dict[str, dict[str, Any]] = {}
@@ -133,6 +168,8 @@ class FakeMissionStatePostgresConnection:
         self.recommendations: dict[str, dict[str, Any]] = {}
         self.injects: dict[str, dict[str, Any]] = {}
         self.lessons: dict[str, dict[str, Any]] = {}
+        self.team_calibration_signals: dict[str, dict[str, Any]] = {}
+        self.team_calibration_snapshots: dict[str, dict[str, Any]] = {}
         self.statements: list[str] = []
 
     def __enter__(self) -> "FakeMissionStatePostgresConnection":
@@ -210,6 +247,22 @@ class FakeMissionStatePostgresCursor:
             self.connection.lessons[params[0]] = {
                 "mission_id": params[1],
                 "payload": params[3],
+            }
+            self.rows = []
+        elif "insert into team_calibration_signals" in normalized:
+            self.connection.team_calibration_signals[params[0]] = {
+                "mission_id": params[1],
+                "team_id": params[2],
+                "observed_at": params[3],
+                "payload": params[5],
+            }
+            self.rows = []
+        elif "insert into team_calibration_snapshots" in normalized:
+            self.connection.team_calibration_snapshots[params[0]] = {
+                "mission_id": params[1],
+                "team_id": params[2],
+                "produced_at": params[3],
+                "payload": params[5],
             }
             self.rows = []
         elif normalized.startswith("select payload from field_evidence"):
@@ -304,6 +357,27 @@ class FakeMissionStatePostgresCursor:
                 if row["mission_id"] == params[0]
             ]
             self.rows = [(payload,) for payload in rows[:limit]]
+        elif normalized.startswith("select payload from team_calibration_signals where mission_id"):
+            limit = params[-1]
+            has_team_filter = "and team_id" in normalized
+            rows = [
+                row
+                for row in self.connection.team_calibration_signals.values()
+                if row["mission_id"] == params[0] and (not has_team_filter or row["team_id"] == params[1])
+            ]
+            rows = sorted(rows, key=lambda row: row["observed_at"])
+            self.rows = [(row["payload"],) for row in rows[:limit]]
+        elif normalized.startswith("select payload from team_calibration_snapshots where mission_id"):
+            limit = params[-1] if "limit %s" in normalized else 1
+            has_team_filter = "and team_id" in normalized
+            rows = [
+                row
+                for row in self.connection.team_calibration_snapshots.values()
+                if row["mission_id"] == params[0] and (not has_team_filter or row["team_id"] == params[1])
+            ]
+            reverse = "order by produced_at desc" in normalized
+            rows = sorted(rows, key=lambda row: row["produced_at"], reverse=reverse)
+            self.rows = [(row["payload"],) for row in rows[:limit]]
         else:
             raise AssertionError(f"unexpected SQL: {sql}")
 

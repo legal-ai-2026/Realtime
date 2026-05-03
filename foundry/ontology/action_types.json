@@ -30,6 +30,18 @@
       "inputs": ["missionId", "aarText", "telemetry"],
       "outputs": ["LessonLearned"],
       "guards": ["syntheticDataOnly"]
+    },
+    {
+      "apiName": "CaptureDecisionOutcome",
+      "inputs": ["missionId", "objectType", "objectId", "recordedBy", "outcomeSummary"],
+      "outputs": ["DecisionOutcome"],
+      "guards": ["humanRecordedOutcome", "classificationMarking"]
+    },
+    {
+      "apiName": "CaptureTeamCalibration",
+      "inputs": ["missionId", "teamId", "recordedBy", "observationSummary"],
+      "outputs": ["TeamCalibrationSignal", "TeamCalibrationSnapshot"],
+      "guards": ["observableTeamSignalsOnly", "noPersonnelRanking", "classificationMarking"]
     }
   ]
 }

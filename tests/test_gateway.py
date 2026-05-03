@@ -18,6 +18,7 @@ from spire_deploy.gateway.main import (
     get_latest_mission_state,
     get_lesson,
     get_scenario_inject,
+    foundry_status,
     frontend_index,
     healthz,
     ingest_field_evidence,
@@ -29,11 +30,15 @@ from spire_deploy.gateway.main import (
     list_mission_scenario_injects,
     list_mission_state_estimates,
     list_update_events,
+    mission_decision_context,
     mission_dashboard,
+    mission_team_calibration,
     mission_context,
     propose_coas,
     review_scenario_inject,
     review_coa,
+    capture_decision_outcome,
+    capture_team_calibration,
 )
 from spire_deploy.domain.models import (
     AgenticAdaptationRequest,
@@ -49,6 +54,8 @@ from spire_deploy.domain.models import (
     COAApprovalRequest,
     COAProposeRequest,
     COAState,
+    DecisionOutcomeCalibration,
+    DecisionOutcomeRequest,
     EvidenceSourceType,
     FieldEvidenceInput,
     LessonCaptureRequest,
@@ -60,6 +67,7 @@ from spire_deploy.domain.models import (
     ScenarioInjectState,
     SourceRef,
     StateDimension,
+    TeamCalibrationCaptureRequest,
 )
 
 pytestmark = pytest.mark.usefixtures("service_api_key")
@@ -89,6 +97,13 @@ def test_infrastructure_healthz_returns_safe_status(monkeypatch: pytest.MonkeyPa
     assert "secret" not in str(encoded)
 
 
+def test_foundry_status_reports_disabled_without_osdk_config() -> None:
+    status = foundry_status()
+
+    assert status.configured is False
+    assert status.ready is False
+
+
 def test_auth_required_for_mission_context() -> None:
     with pytest.raises(HTTPException) as exc:
         require_service_auth(x_api_key=None)
@@ -112,6 +127,41 @@ def test_list_missions_returns_synthetic_mission_catalog() -> None:
     missions = list_missions()
 
     assert {mission.mission_id for mission in missions} >= {"mission-compound-iron"}
+
+
+def test_mission_decision_context_returns_retrieved_chunks() -> None:
+    context = mission_decision_context("mission-compound-iron", limit=3)
+
+    assert context.mission_id == "mission-compound-iron"
+    assert len(context.chunks) == 3
+    assert context.source_refs
+    assert "synthetic_repository" in context.retrieval_modes
+
+
+def test_team_calibration_capture_returns_report_and_dashboard_snapshot() -> None:
+    report = capture_team_calibration(
+        TeamCalibrationCaptureRequest(
+            mission_id="mission-compound-iron",
+            team_id="team-viper-31",
+            recorded_by="instructor.viper",
+            observation_summary=(
+                "Radio acknowledgement was garbled and leader handoff delayed, "
+                "but the team recovered with confirmation checks and readback."
+            ),
+        )
+    )
+
+    fetched = mission_team_calibration("mission-compound-iron", team_id="team-viper-31")
+    dashboard = mission_dashboard("mission-compound-iron")
+
+    assert report.latest_snapshot is not None
+    events = list_update_events(object_type="TeamCalibrationSnapshot", object_id=report.latest_snapshot.snapshot_id)
+    assert report.signals
+    assert fetched.latest_snapshot.snapshot_id == report.latest_snapshot.snapshot_id
+    assert dashboard.latest_team_calibration is not None
+    assert dashboard.latest_team_calibration.snapshot_id == report.latest_snapshot.snapshot_id
+    assert events[-1].payload["teamId"] == "team-viper-31"
+    assert events[-1].payload["signalsCaptured"] == len(report.signals)
 
 
 def test_mission_not_found() -> None:
@@ -329,9 +379,16 @@ def test_agentic_adapt_endpoint_uses_ai_engine_and_records_update(monkeypatch: p
 
     assert response.model == "gpt-5.4-mini"
     assert response.human_action_required is True
+    assert len(response.drafted_recommendations) == 1
+    assert response.drafted_recommendations[0].source_refs
+    persisted = list_mission_recommendations("mission-compound-iron")
+    assert response.drafted_recommendations[0].recommendation_id in {
+        recommendation.recommendation_id for recommendation in persisted
+    }
     events = list_update_events(object_type="AgenticAdaptation", object_id=response.adaptation_id)
     assert events[-1].operation == "AgenticAdaptationDrafted"
     assert events[-1].payload["candidateActions"] == 1
+    assert events[-1].payload["draftedRecommendations"] == 1
 
 
 def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
@@ -530,6 +587,27 @@ def test_approval_and_update_event_endpoints_return_ledgers() -> None:
     assert approval_events[-1].source_refs
     assert update_events[-1].object_id == target_coa.coa_id
     assert update_events[-1].payload["afterState"] == COAState.APPROVED.value
+
+
+def test_capture_decision_outcome_records_calibration_feedback() -> None:
+    outcome = capture_decision_outcome(
+        DecisionOutcomeRequest(
+            mission_id="mission-compound-iron",
+            object_type="COA",
+            object_id="coa-mission-compound-iron-1",
+            recorded_by="instructor.viper",
+            outcome_summary="COA risk estimate matched the rehearsal outcome.",
+            realized_benefit=0.72,
+            realized_harm=0.18,
+            calibration=DecisionOutcomeCalibration.WELL_CALIBRATED,
+        )
+    )
+
+    events = list_update_events(object_type="DecisionOutcome", object_id=outcome.outcome_id)
+
+    assert outcome.outcome_id.startswith("decision-outcome-")
+    assert events[-1].payload["targetObjectId"] == "coa-mission-compound-iron-1"
+    assert events[-1].payload["calibration"] == DecisionOutcomeCalibration.WELL_CALIBRATED.value
 
 
 def test_scenario_inject_approval_and_lesson_capture_close_training_loop() -> None:

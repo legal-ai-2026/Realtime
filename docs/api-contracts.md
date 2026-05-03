@@ -15,6 +15,7 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /` and `GET /app`, public operator console routes
 - `GET /v1/healthz`
 - `GET /v1/healthz/infrastructure`
+- `GET /v1/foundry/status`
 - `GET /v1/missions`
 - `GET /v1/mission-context/{missionId}`
 - `POST /v1/mission/assignment`
@@ -26,6 +27,9 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /v1/missions/{missionId}/observations`
 - `GET /v1/missions/{missionId}/state-estimates`
 - `GET /v1/missions/{missionId}/recommendations`
+- `GET /v1/missions/{missionId}/decision-context`
+- `POST /v1/team-calibration/capture`
+- `GET /v1/missions/{missionId}/team-calibration`
 - `GET /v1/scenario-injects/{injectId}`
 - `GET /v1/missions/{missionId}/scenario-injects`
 - `POST /v1/scenario-injects/{recommendationId}/approval`
@@ -37,7 +41,10 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /v1/coa/proposals/{runId}`
 - `GET /v1/coa/proposals/{runId}/approval-events`
 - `POST /v1/coa/proposals/{runId}/approval`
+- `POST /v1/decision-outcomes/capture`
 - `GET /v1/update-events`
+
+`GET /v1/foundry/status` reports whether the generated Foundry OSDK module and credentials are configured and importable. It never returns tokens, client secrets, or full credential material.
 
 `POST /v1/evidence/ingest` accepts `FieldEvidenceInput` and returns the closed-loop mission/training-state response:
 
@@ -64,7 +71,7 @@ Mission-state read endpoints:
 - `GET /v1/missions` returns the synthetic mission catalog for selectors and route discovery.
 - `GET /v1/evidence/{evidenceId}` returns the durable `FieldEvidence` record.
 - `GET /v1/evidence/{evidenceId}/ingest` returns the immutable ingest response originally produced for that evidence.
-- `GET /v1/missions/{missionId}/dashboard` returns mission context, latest state, observations, state history, recommendations, approved injects, and lessons in one frontend-ready payload.
+- `GET /v1/missions/{missionId}/dashboard` returns mission context, latest state, observations, state history, recommendations, approved injects, lessons, and latest team calibration in one frontend-ready payload.
 - `GET /v1/missions/{missionId}/observations?limit=100` returns normalized observations.
 - `GET /v1/missions/{missionId}/state-estimates?limit=100` returns state-estimate history.
 - `GET /v1/missions/{missionId}/recommendations?limit=100` returns current recommendation state.
@@ -72,6 +79,25 @@ Mission-state read endpoints:
 - `GET /v1/missions/{missionId}/scenario-injects?limit=100` returns approved scenario-inject records for a mission.
 - `GET /v1/lessons/{lessonId}` returns one captured lesson response.
 - `GET /v1/missions/{missionId}/lessons?limit=100` returns mission lessons.
+
+`POST /v1/team-calibration/capture` accepts `TeamCalibrationCaptureRequest`:
+
+- `missionId`
+- `teamId`
+- `recordedBy`
+- `observationSummary`
+- `observedAt`, optional
+- `sourceRefs`, optional
+- `classificationMarking`
+
+It returns `TeamCalibrationReport` with:
+
+- `signals`, observable team-level calibration signals
+- `latestSnapshot`, aggregate metrics by calibration dimension
+- `latestSnapshot.pressureGuidance`, one of `IncreaseAfterReview`, `HoldCurrentPressure`, `ReducePressure`, or `CollectMoreEvidence`
+- `latestSnapshot.recommendedNextObservation`
+
+`GET /v1/missions/{missionId}/team-calibration?teamId=team-viper-31&limit=100` returns the latest stored team calibration report. Team calibration is instructor support only: it does not create personnel rankings, pass/fail judgments, or claims about thoughts or intent.
 
 `POST /v1/scenario-injects/{recommendationId}/approval` accepts `ScenarioInjectApprovalRequest`:
 
@@ -85,7 +111,7 @@ Approval is also blocked when `decisionSupport.relianceGuidance` is `BlockApprov
 
 `POST /v1/lessons-learned/capture` accepts `LessonCaptureRequest` and writes a lesson from an approved scenario inject plus an AAR note. The response includes the `LessonLearned` object and source refs back to the approved inject and evidence bundle.
 
-When `DATABASE_URL` is configured, field evidence, ingest snapshots, observations, state estimates, recommendations, approved injects, and lessons are persisted in Postgres. Without it, mission-state records remain in memory for local demos and tests.
+When `DATABASE_URL` is configured, field evidence, ingest snapshots, observations, state estimates, recommendations, approved injects, lessons, and team calibration records are persisted in Postgres. Without it, mission-state records remain in memory for local demos and tests.
 
 `POST /v1/agentic/adapt` accepts `AgenticAdaptationRequest` and requires `OPENAI_API_KEY` in the gateway environment:
 
@@ -104,10 +130,12 @@ At least one of `voiceTranscript`, `ocrText`, or `instructorNotes` must be prese
 - `stateSnapshot`, with task mastery, sensemaking, critical thinking, systems thinking, fatigue load, overload risk, confidence, and rationale
 - `candidateActions`, each with objective terms and a safety audit decision of `PASS`, `WARN`, or `BLOCK`
 - `candidateActions[*].decisionSupport`, with uncertainty, calibration band, reliance guidance, value of information, and warnings
+- `draftedRecommendations`, persisted scenario-inject recommendations derived from candidate actions for the existing human approval path
 - `aarCard`, a draft instructor-facing AAR summary
 - `agentTrace`, with agent names, prompt versions, response IDs, and model IDs
 
 This endpoint drafts adaptation options only. It does not approve scenario injects; use `POST /v1/scenario-injects/{recommendationId}/approval` for the human approval boundary.
+The endpoint now also persists each candidate action as a proposed `ScenarioInjectRecommendation` so model-backed adaptation uses the same durable review lifecycle as deterministic recommendations. Candidates blocked by the safety/doctrine auditor are persisted with failed policy checks and cannot be approved.
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 
@@ -178,6 +206,21 @@ GET /v1/update-events?objectType=COA&objectId=coa-mission-compound-iron-1&limit=
 ```
 
 When `DATABASE_URL` is configured these ledgers are persisted in Postgres. When only `REDIS_URL` is configured they are checkpointed in Redis with the planning run TTL. With neither configured they remain in memory for local tests.
+
+`GET /v1/missions/{missionId}/decision-context?limit=10` returns mission-scoped retrieved context chunks from the configured retrieval path. Locally this is backed by synthetic mission context; when pgvector or FalkorDB are configured, the response flags `usesVectorIndex` and `usesGraphContext` so callers can see which live context systems are available.
+
+`POST /v1/decision-outcomes/capture` records postdecision calibration feedback:
+
+- `missionId`
+- `objectType`, one of `COA`, `ScenarioInject`, `ScenarioInjectRecommendation`, or `AgenticAdaptation`
+- `objectId`
+- `recordedBy`
+- `outcomeSummary`
+- `realizedBenefit`
+- `realizedHarm`
+- `calibration`, one of `WellCalibrated`, `Overestimated`, `Underestimated`, or `Inconclusive`
+
+The endpoint returns a `DecisionOutcomeRecord` and appends a `PlanningUpdateEvent` for audit and future calibration analysis.
 
 `GET /v1/healthz/infrastructure` returns safe reachability checks for configured Postgres, Redis, and FalkorDB endpoints. Passwords and full credential-bearing URLs are never returned.
 

@@ -42,6 +42,7 @@ Protected endpoints:
 
 ```http
 GET  /v1/healthz/infrastructure
+GET  /v1/foundry/status
 GET  /v1/missions
 GET  /v1/mission-context/{missionId}
 POST /v1/mission/assignment
@@ -53,6 +54,7 @@ GET  /v1/missions/{missionId}/dashboard
 GET  /v1/missions/{missionId}/observations
 GET  /v1/missions/{missionId}/state-estimates
 GET  /v1/missions/{missionId}/recommendations
+GET  /v1/missions/{missionId}/decision-context
 GET  /v1/scenario-injects/{injectId}
 GET  /v1/missions/{missionId}/scenario-injects
 POST /v1/scenario-injects/{recommendationId}/approval
@@ -64,6 +66,7 @@ POST /v1/coa/propose
 GET  /v1/coa/proposals/{runId}
 GET  /v1/coa/proposals/{runId}/approval-events
 POST /v1/coa/proposals/{runId}/approval
+POST /v1/decision-outcomes/capture
 GET  /v1/update-events
 ```
 
@@ -91,9 +94,12 @@ Load:
 GET /v1/missions/{missionId}/dashboard
 GET /v1/mission-context/{missionId}
 GET /v1/mission-state/{missionId}
+GET /v1/missions/{missionId}/team-calibration
 ```
 
-Use `GET /v1/missions/{missionId}/dashboard` as the main route loader when possible. It returns mission context plus the latest state, observations, state history, recommendations, approved injects, and lessons in one payload.
+Use `GET /v1/missions/{missionId}/dashboard` as the main route loader when possible. It returns mission context plus the latest state, observations, state history, recommendations, approved injects, lessons, and latest team calibration in one payload.
+
+Use `GET /v1/missions/{missionId}/decision-context` when a screen needs retrieved snippets and source references that influenced COA generation.
 
 Use `GET /v1/missions` before loading the dashboard to populate the mission selector.
 
@@ -103,10 +109,34 @@ Show:
 - assigned soldiers by ID/name/rank/role
 - ROE rules and intel report summaries
 - latest mission-state metric cards
+- latest team calibration pressure guidance when present
 - active recommendation cards
 - audit/update drawer fed by `GET /v1/update-events`
 
 If no mission state exists yet, `GET /v1/mission-state/{missionId}` returns `404`; show an empty state prompting evidence ingest.
+
+### Team Calibration Panel
+
+Capture instructor observations about team-level calibration:
+
+```http
+POST /v1/team-calibration/capture
+```
+
+Request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "teamId": "team-viper-31",
+  "recordedBy": "instructor.viper",
+  "observationSummary": "Radio acknowledgement was garbled but the team recovered with confirmation checks.",
+  "sourceRefs": [],
+  "classificationMarking": "UNCLASSIFIED"
+}
+```
+
+Render the response as team-level instructor support only. The important fields are `latestSnapshot.metrics`, `latestSnapshot.pressureGuidance`, and `latestSnapshot.recommendedNextObservation`. Do not use this response for personnel ranking or pass/fail assessment.
 
 ### Evidence Ingest Panel
 
@@ -349,11 +379,22 @@ Display:
 - extracted evidence and missing fields
 - latent state estimates and confidence
 - candidate action objective terms
+- persisted `draftedRecommendations` for the normal scenario-inject review path
 - `PASS`, `WARN`, or `BLOCK` safety audit decisions
 - AAR preview
 - agent trace with prompt versions and model ID
 
 Do not render an execute button from this response. The output is a draft adaptation recommendation and still requires the normal instructor approval flow.
+
+### Decision Outcomes
+
+After a COA or scenario inject is exercised, capture realized performance with:
+
+```http
+POST /v1/decision-outcomes/capture
+```
+
+Use this for calibration and after-action review. It records outcome evidence in the update ledger; it does not mutate the original COA or recommendation.
 
 ### Lesson Capture
 
@@ -659,6 +700,69 @@ export interface LessonCaptureResponse {
   sourceRefs: SourceRef[];
 }
 
+export type TeamCalibrationDimension =
+  | "CommunicationDiscipline"
+  | "LeaderHandoff"
+  | "TempoManagement"
+  | "InformationSynthesis"
+  | "RoleClarity"
+  | "SafetyDiscipline"
+  | "RecoveryAfterFriction";
+
+export type TeamCalibrationGuidance =
+  | "IncreaseAfterReview"
+  | "HoldCurrentPressure"
+  | "ReducePressure"
+  | "CollectMoreEvidence";
+
+export interface TeamCalibrationCaptureRequest {
+  missionId: string;
+  teamId: string;
+  recordedBy: string;
+  observationSummary: string;
+  sourceRefs?: SourceRef[];
+  classificationMarking?: ClassificationMarking;
+}
+
+export interface TeamCalibrationSignal {
+  signalId: string;
+  missionId: string;
+  teamId: string;
+  dimension: TeamCalibrationDimension;
+  score: number;
+  confidence: number;
+  summary: string;
+  observedAt: string;
+  sourceRefs: SourceRef[];
+  classificationMarking: ClassificationMarking;
+}
+
+export interface TeamCalibrationSnapshot {
+  snapshotId: string;
+  missionId: string;
+  teamId: string;
+  metrics: Array<{
+    dimension: TeamCalibrationDimension;
+    score: number;
+    confidence: number;
+    signalCount: number;
+    trend: "Improving" | "Stable" | "Degrading" | "InsufficientEvidence";
+    rationale: string;
+  }>;
+  pressureGuidance: TeamCalibrationGuidance;
+  recommendedNextObservation: string;
+  sourceRefs: SourceRef[];
+  classificationMarking: ClassificationMarking;
+}
+
+export interface TeamCalibrationReport {
+  missionId: string;
+  teamId: string;
+  latestSnapshot?: TeamCalibrationSnapshot | null;
+  signals: TeamCalibrationSignal[];
+  sourceRefs: SourceRef[];
+}
+
 export interface MissionDashboardResponse {
   missionContext: unknown;
   latestState?: MissionStateEstimate | null;
@@ -667,6 +771,7 @@ export interface MissionDashboardResponse {
   recommendations: ScenarioInjectRecommendation[];
   approvedInjects: ScenarioInjectRecord[];
   lessons: LessonCaptureResponse[];
+  latestTeamCalibration?: TeamCalibrationSnapshot | null;
 }
 
 export interface AgenticAdaptationRequest {
@@ -761,6 +866,18 @@ export function ingestEvidence(input: FieldEvidenceInput) {
 
 export function getMissionDashboard(missionId: string) {
   return system3Fetch<MissionDashboardResponse>(`/v1/missions/${missionId}/dashboard`);
+}
+
+export function captureTeamCalibration(input: TeamCalibrationCaptureRequest) {
+  return system3Fetch<TeamCalibrationReport>("/v1/team-calibration/capture", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getTeamCalibration(missionId: string, teamId: string) {
+  const query = new URLSearchParams({ teamId });
+  return system3Fetch<TeamCalibrationReport>(`/v1/missions/${missionId}/team-calibration?${query}`);
 }
 
 export function listMissions() {

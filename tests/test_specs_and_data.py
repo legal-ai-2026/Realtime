@@ -18,6 +18,8 @@ def test_foundry_specs_are_json_and_reference_expected_actions() -> None:
         "ApproveScenarioInject",
         "ProposeCOA",
         "ExtractLessonsLearned",
+        "CaptureDecisionOutcome",
+        "CaptureTeamCalibration",
     }.issubset(actions)
     for path in Path("foundry").rglob("*.json"):
         json.loads(path.read_text(encoding="utf-8"))

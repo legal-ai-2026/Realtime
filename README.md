@@ -39,12 +39,17 @@ DATABASE_URL=postgresql://system3:...@postgres-host:5432/system3
 REDIS_URL=redis://:...@redis-host:6379/0
 FALKORDB_URL=redis://:...@falkordb-host:6379/0
 PGVECTOR_ENABLED=true
+FOUNDRY_URL=https://<your-enrollment>.palantirfoundry.com
+FOUNDRY_OSDK_MODULE=<generated_python_osdk_package>
+FOUNDRY_CLIENT_ID=<developer-console-client-id>
+FOUNDRY_CLIENT_SECRET=<developer-console-client-secret>
 ```
 
 Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. Without `DATABASE_URL`, planning runs use Redis when `REDIS_URL` is configured and otherwise fall back to in-memory storage.
 When `DATABASE_URL` is configured, planning runs, generated agent outputs, COAs, rehearsal scenarios, mission-state evidence, state estimates, recommendations, approved injects, lessons, approval events, and update events are persisted in Postgres. If both `DATABASE_URL` and `REDIS_URL` are configured, Postgres is the durable store and Redis is used as a best-effort cache/checkpoint for planning runs.
 
 For frontend integration, use [docs/frontend-integration.md](docs/frontend-integration.md). For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
+For live Foundry OSDK setup, use [docs/foundry-setup.md](docs/foundry-setup.md). The gateway exposes `GET /v1/foundry/status` to confirm whether the generated OSDK module and credentials are configured.
 
 ## Agentic Planning
 
@@ -58,6 +63,8 @@ The mission/training-state loop keeps raw evidence, inferred state, generated op
 - Each recommendation includes decision-science metadata: a decision frame, utility score, uncertainty, value-of-information guidance, and reliance guidance.
 - `POST /v1/scenario-injects/{recommendationId}/approval` is the human approval boundary for scenario injects.
 - `POST /v1/lessons-learned/capture` records the post-action lesson from an approved inject and AAR note.
+- `POST /v1/team-calibration/capture` records observable team-level calibration signals such as comms discipline, leader handoff, tempo, role clarity, safety discipline, and recovery after friction.
+- `GET /v1/missions/{missionId}/team-calibration` returns the latest team calibration report and pressure guidance for instructor review.
 - Frontends can hydrate the whole loop through `GET /v1/missions/{missionId}/dashboard` or fetch specific evidence, observations, state history, recommendations, injects, and lessons through mission-scoped read endpoints.
 
 COA proposal runs through an explicit local agent workflow:
@@ -75,8 +82,11 @@ COAs also include decision frames, utility estimates, uncertainty, value-of-info
 The model-backed adaptation path is enabled by `OPENAI_API_KEY`:
 
 - `POST /v1/agentic/adapt` runs five AI agents: evidence ingest, cognitive state estimator, scenario director, safety/doctrine auditor, and AAR agent.
-- The endpoint returns typed extracted evidence, latent cognitive/readiness state, up to three candidate scenario changes, safety audit decisions, an AAR preview card, and an agent trace with prompt versions and model IDs.
+- The endpoint returns typed extracted evidence, latent cognitive/readiness state, up to three candidate scenario changes, persisted draft scenario recommendations, safety audit decisions, an AAR preview card, and an agent trace with prompt versions and model IDs.
 - The endpoint drafts recommendations only. It does not create approved scenario injects or bypass the existing human approval path.
+
+Postdecision calibration feedback can be captured through `POST /v1/decision-outcomes/capture`. The endpoint records realized benefit, realized harm, and calibration labels in the update ledger for later evaluation.
+Team-level calibration is intentionally separate from personnel assessment. It records team behaviors and pressure guidance only; it does not rank soldiers, create pass/fail judgments, or infer mental state.
 
 ## Operational Posture
 

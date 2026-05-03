@@ -317,6 +317,41 @@ h3 {
   gap: 12px;
 }
 
+.calibration-list {
+  margin-top: 12px;
+}
+
+.calibration-metrics {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.calibration-metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px 90px;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  padding: 8px;
+  font-size: 12px;
+}
+
+.calibration-metric strong,
+.calibration-metric small {
+  overflow-wrap: anywhere;
+}
+
+.calibration-metric span {
+  font-weight: 800;
+}
+
+.calibration-metric small {
+  color: var(--muted);
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;

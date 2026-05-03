@@ -27,9 +27,13 @@ from ..domain.models import (
     COAApprovalResponse,
     COAProposeRequest,
     COAState,
+    DecisionContextResponse,
+    DecisionOutcomeRecord,
+    DecisionOutcomeRequest,
     EvidenceIngestResponse,
     FieldEvidence,
     FieldEvidenceInput,
+    FoundryConnectionStatus,
     LessonCaptureRequest,
     LessonCaptureResponse,
     Mission,
@@ -46,11 +50,24 @@ from ..domain.models import (
     ScenarioInjectRecommendation,
     ScenarioInjectRecord,
     ScenarioInjectState,
+    TeamCalibrationCaptureRequest,
+    TeamCalibrationReport,
 )
 from ..domain.repository import SyntheticRepository
 from ..config import load_settings
 from ..infra import InfrastructureCheck, infrastructure_health
-from ..logic import build_mission_state_store, capture_lesson, field_evidence_from_request, process_field_evidence
+from ..logic import (
+    build_decision_context_retriever,
+    build_mission_state_store,
+    build_team_calibration_report,
+    build_team_calibration_snapshot,
+    capture_lesson,
+    field_evidence_from_request,
+    process_field_evidence,
+    recommendations_from_agentic_adaptation,
+    signals_from_team_calibration,
+)
+from ..osdk import build_foundry_osdk_gateway
 from .auth import require_service_auth
 
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
@@ -65,6 +82,8 @@ planning_orchestrator = PlanningOrchestrator(repository)
 planning_run_store = build_planning_run_store(settings)
 mission_state_store = build_mission_state_store(settings)
 agentic_engine = build_agentic_engine(settings)
+decision_context_retriever = build_decision_context_retriever(settings)
+foundry_osdk_gateway = build_foundry_osdk_gateway(settings)
 
 
 @app.get("/", include_in_schema=False)
@@ -84,6 +103,11 @@ def healthz() -> dict[str, str]:
 @app.get("/v1/healthz/infrastructure", response_model=list[InfrastructureCheck], dependencies=[Depends(require_service_auth)])
 def infrastructure_healthz() -> list[InfrastructureCheck]:
     return infrastructure_health(load_settings())
+
+
+@app.get("/v1/foundry/status", response_model=FoundryConnectionStatus, dependencies=[Depends(require_service_auth)])
+def foundry_status() -> FoundryConnectionStatus:
+    return foundry_osdk_gateway.status()
 
 
 @app.get("/v1/missions", response_model=list[Mission], dependencies=[Depends(require_service_auth)])
@@ -210,6 +234,19 @@ def list_mission_recommendations(
 
 
 @app.get(
+    "/v1/missions/{mission_id}/decision-context",
+    response_model=DecisionContextResponse,
+    dependencies=[Depends(require_service_auth)],
+)
+def mission_decision_context(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 10,
+) -> DecisionContextResponse:
+    context = _mission_context_or_404(mission_id)
+    return decision_context_retriever.retrieve(context, limit=limit)
+
+
+@app.get(
     "/v1/scenario-injects/{inject_id}",
     response_model=ScenarioInjectRecord,
     dependencies=[Depends(require_service_auth)],
@@ -277,6 +314,77 @@ def mission_dashboard(
         recommendations=mission_state_store.list_recommendations(mission_id, limit=limit),
         approved_injects=mission_state_store.list_scenario_inject_records(mission_id, limit=limit),
         lessons=mission_state_store.list_lessons(mission_id, limit=limit),
+        latest_team_calibration=mission_state_store.latest_team_calibration_snapshot(mission_id),
+    )
+
+
+@app.post(
+    "/v1/team-calibration/capture",
+    response_model=TeamCalibrationReport,
+    dependencies=[Depends(require_service_auth)],
+)
+def capture_team_calibration(request: TeamCalibrationCaptureRequest) -> TeamCalibrationReport:
+    context = _mission_context_or_404(request.mission_id)
+    signals = signals_from_team_calibration(request, context)
+    for signal in signals:
+        mission_state_store.store_team_calibration_signal(signal)
+    all_signals = mission_state_store.list_team_calibration_signals(
+        request.mission_id,
+        team_id=request.team_id,
+        limit=1000,
+    )
+    snapshot = build_team_calibration_snapshot(context, team_id=request.team_id, signals=all_signals)
+    snapshot = mission_state_store.store_team_calibration_snapshot(snapshot)
+    report = build_team_calibration_report(
+        mission_id=request.mission_id,
+        team_id=request.team_id,
+        signals=all_signals,
+        latest_snapshot=snapshot,
+    )
+    planning_run_store.append_update_event(
+        PlanningUpdateEvent(
+            actor_id=request.recorded_by,
+            object_type="TeamCalibrationSnapshot",
+            object_id=snapshot.snapshot_id,
+            operation="CaptureTeamCalibration",
+            source_refs=report.source_refs,
+            reason="Captured observable team-level calibration signals for instructor review.",
+            payload={
+                "missionId": request.mission_id,
+                "teamId": request.team_id,
+                "signalsCaptured": len(signals),
+                "totalSignals": len(all_signals),
+                "pressureGuidance": snapshot.pressure_guidance.value,
+                "recommendedNextObservation": snapshot.recommended_next_observation,
+            },
+        )
+    )
+    return report
+
+
+@app.get(
+    "/v1/missions/{mission_id}/team-calibration",
+    response_model=TeamCalibrationReport,
+    dependencies=[Depends(require_service_auth)],
+)
+def mission_team_calibration(
+    mission_id: str,
+    team_id: Annotated[str | None, Query(alias="teamId")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> TeamCalibrationReport:
+    context = _mission_context_or_404(mission_id)
+    snapshot = mission_state_store.latest_team_calibration_snapshot(mission_id, team_id=team_id)
+    resolved_team_id = team_id or (snapshot.team_id if snapshot is not None else context.unit.unit_id)
+    signals = mission_state_store.list_team_calibration_signals(
+        mission_id,
+        team_id=resolved_team_id,
+        limit=limit,
+    )
+    return build_team_calibration_report(
+        mission_id=mission_id,
+        team_id=resolved_team_id,
+        signals=signals,
+        latest_snapshot=snapshot,
     )
 
 
@@ -289,6 +397,10 @@ def agentic_adapt(request: AgenticAdaptationRequest) -> AgenticAdaptationRespons
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AgenticAIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    drafted_recommendations = recommendations_from_agentic_adaptation(request, context, response)
+    for recommendation in drafted_recommendations:
+        mission_state_store.store_recommendation(recommendation)
+    response = response.model_copy(update={"drafted_recommendations": drafted_recommendations})
 
     blocked = sum(1 for candidate in response.candidate_actions if candidate.safety_audit.decision.value == "BLOCK")
     planning_run_store.append_update_event(
@@ -303,6 +415,7 @@ def agentic_adapt(request: AgenticAdaptationRequest) -> AgenticAdaptationRespons
                 "missionId": request.mission_id,
                 "model": response.model,
                 "candidateActions": len(response.candidate_actions),
+                "draftedRecommendations": len(drafted_recommendations),
                 "blockedActions": blocked,
                 "humanActionRequired": response.human_action_required,
             },
@@ -313,6 +426,9 @@ def agentic_adapt(request: AgenticAdaptationRequest) -> AgenticAdaptationRespons
 
 @app.post("/v1/coa/propose", response_model=COAProposalResponse, dependencies=[Depends(require_service_auth)])
 def propose_coas(request: COAProposeRequest) -> COAProposalResponse:
+    context = _mission_context_or_404(request.mission_id)
+    retrieved = decision_context_retriever.retrieve(context)
+    request = request.model_copy(update={"source_refs": [*request.source_refs, *retrieved.source_refs]})
     try:
         state = planning_orchestrator.propose_coas(request)
     except MissionNotFoundError as exc:
@@ -504,6 +620,46 @@ def capture_lesson_learned(request: LessonCaptureRequest) -> LessonCaptureRespon
         )
     )
     return response
+
+
+@app.post(
+    "/v1/decision-outcomes/capture",
+    response_model=DecisionOutcomeRecord,
+    dependencies=[Depends(require_service_auth)],
+)
+def capture_decision_outcome(request: DecisionOutcomeRequest) -> DecisionOutcomeRecord:
+    _mission_context_or_404(request.mission_id)
+    record = DecisionOutcomeRecord(
+        mission_id=request.mission_id,
+        object_type=request.object_type,
+        object_id=request.object_id,
+        recorded_by=request.recorded_by,
+        outcome_summary=request.outcome_summary,
+        realized_benefit=request.realized_benefit,
+        realized_harm=request.realized_harm,
+        calibration=request.calibration,
+        source_refs=request.source_refs,
+        classification_marking=request.classification_marking,
+    )
+    planning_run_store.append_update_event(
+        PlanningUpdateEvent(
+            actor_id=request.recorded_by,
+            object_type="DecisionOutcome",
+            object_id=record.outcome_id,
+            operation="RecordDecisionOutcome",
+            source_refs=record.source_refs,
+            reason="Captured postdecision outcome for calibration feedback.",
+            payload={
+                "missionId": record.mission_id,
+                "targetObjectType": record.object_type,
+                "targetObjectId": record.object_id,
+                "realizedBenefit": record.realized_benefit,
+                "realizedHarm": record.realized_harm,
+                "calibration": record.calibration.value,
+            },
+        )
+    )
+    return record
 
 
 def _mission_context_or_404(mission_id: str) -> MissionContextResponse:

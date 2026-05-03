@@ -30,6 +30,8 @@ from ..domain.models import (
     SourceRef,
     StateDimension,
     StateMetric,
+    TeamCalibrationSignal,
+    TeamCalibrationSnapshot,
 )
 from ..domain.provenance import dedupe_source_refs, synthetic_ref
 from .decision_support import scenario_decision_artifacts
@@ -97,6 +99,35 @@ class MissionStateStore:
     def list_lessons(self, mission_id: str, limit: int = 100) -> list[LessonCaptureResponse]:
         raise NotImplementedError
 
+    def store_team_calibration_signal(self, signal: TeamCalibrationSignal) -> TeamCalibrationSignal:
+        raise NotImplementedError
+
+    def list_team_calibration_signals(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+        limit: int = 100,
+    ) -> list[TeamCalibrationSignal]:
+        raise NotImplementedError
+
+    def store_team_calibration_snapshot(self, snapshot: TeamCalibrationSnapshot) -> TeamCalibrationSnapshot:
+        raise NotImplementedError
+
+    def latest_team_calibration_snapshot(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+    ) -> TeamCalibrationSnapshot | None:
+        raise NotImplementedError
+
+    def list_team_calibration_snapshots(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+        limit: int = 100,
+    ) -> list[TeamCalibrationSnapshot]:
+        raise NotImplementedError
+
 
 class MissionStateMemoryStore(MissionStateStore):
     def __init__(self) -> None:
@@ -111,6 +142,10 @@ class MissionStateMemoryStore(MissionStateStore):
         self._approved_injects_by_mission: dict[str, list[str]] = {}
         self._lessons: dict[str, LessonCaptureResponse] = {}
         self._lessons_by_mission: dict[str, list[str]] = {}
+        self._team_calibration_signals: dict[str, TeamCalibrationSignal] = {}
+        self._team_calibration_signals_by_mission: dict[str, list[str]] = {}
+        self._team_calibration_snapshots: dict[str, TeamCalibrationSnapshot] = {}
+        self._team_calibration_snapshots_by_mission: dict[str, list[str]] = {}
 
     def save_ingest(self, evidence: FieldEvidence, response: EvidenceIngestResponse) -> EvidenceIngestResponse:
         self._evidence[evidence.evidence_id] = evidence.model_copy(deep=True)
@@ -253,6 +288,62 @@ class MissionStateMemoryStore(MissionStateStore):
             for lesson_id in ids[-_normalize_limit(limit) :]
             if lesson_id in self._lessons
         ]
+
+    def store_team_calibration_signal(self, signal: TeamCalibrationSignal) -> TeamCalibrationSignal:
+        stored = signal.model_copy(deep=True)
+        self._team_calibration_signals[stored.signal_id] = stored
+        ids = self._team_calibration_signals_by_mission.setdefault(stored.mission_id, [])
+        if stored.signal_id not in ids:
+            ids.append(stored.signal_id)
+        return stored.model_copy(deep=True)
+
+    def list_team_calibration_signals(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+        limit: int = 100,
+    ) -> list[TeamCalibrationSignal]:
+        ids = self._team_calibration_signals_by_mission.get(mission_id, [])
+        signals = [
+            self._team_calibration_signals[signal_id]
+            for signal_id in ids
+            if signal_id in self._team_calibration_signals
+            and (team_id is None or self._team_calibration_signals[signal_id].team_id == team_id)
+        ]
+        return [signal.model_copy(deep=True) for signal in signals[-_normalize_limit(limit) :]]
+
+    def store_team_calibration_snapshot(self, snapshot: TeamCalibrationSnapshot) -> TeamCalibrationSnapshot:
+        stored = snapshot.model_copy(deep=True)
+        self._team_calibration_snapshots[stored.snapshot_id] = stored
+        ids = self._team_calibration_snapshots_by_mission.setdefault(stored.mission_id, [])
+        if stored.snapshot_id not in ids:
+            ids.append(stored.snapshot_id)
+        return stored.model_copy(deep=True)
+
+    def latest_team_calibration_snapshot(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+    ) -> TeamCalibrationSnapshot | None:
+        snapshots = self.list_team_calibration_snapshots(mission_id, team_id=team_id)
+        if not snapshots:
+            return None
+        return snapshots[-1]
+
+    def list_team_calibration_snapshots(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+        limit: int = 100,
+    ) -> list[TeamCalibrationSnapshot]:
+        ids = self._team_calibration_snapshots_by_mission.get(mission_id, [])
+        snapshots = [
+            self._team_calibration_snapshots[snapshot_id]
+            for snapshot_id in ids
+            if snapshot_id in self._team_calibration_snapshots
+            and (team_id is None or self._team_calibration_snapshots[snapshot_id].team_id == team_id)
+        ]
+        return [snapshot.model_copy(deep=True) for snapshot in snapshots[-_normalize_limit(limit) :]]
 
 
 class PostgresMissionStateStore(MissionStateStore):
@@ -557,6 +648,124 @@ class PostgresMissionStateStore(MissionStateStore):
             LessonCaptureResponse,
             "SELECT payload FROM mission_lessons WHERE mission_id = %s ORDER BY lesson_id ASC LIMIT %s",
             (mission_id, _normalize_limit(limit)),
+        )
+
+    def store_team_calibration_signal(self, signal: TeamCalibrationSignal) -> TeamCalibrationSignal:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                INSERT INTO team_calibration_signals (
+                    signal_id, mission_id, team_id, observed_at, source_refs, payload
+                )
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                ON CONFLICT (signal_id) DO UPDATE SET
+                    mission_id = EXCLUDED.mission_id,
+                    team_id = EXCLUDED.team_id,
+                    observed_at = EXCLUDED.observed_at,
+                    source_refs = EXCLUDED.source_refs,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    signal.signal_id,
+                    signal.mission_id,
+                    signal.team_id,
+                    signal.observed_at,
+                    _dump_source_refs(signal),
+                    signal.model_dump_json(),
+                ),
+            )
+        return signal.model_copy(deep=True)
+
+    def list_team_calibration_signals(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+        limit: int = 100,
+    ) -> list[TeamCalibrationSignal]:
+        if team_id is None:
+            return self._fetch_many(
+                TeamCalibrationSignal,
+                "SELECT payload FROM team_calibration_signals WHERE mission_id = %s ORDER BY observed_at ASC LIMIT %s",
+                (mission_id, _normalize_limit(limit)),
+            )
+        return self._fetch_many(
+            TeamCalibrationSignal,
+            (
+                "SELECT payload FROM team_calibration_signals "
+                "WHERE mission_id = %s AND team_id = %s ORDER BY observed_at ASC LIMIT %s"
+            ),
+            (mission_id, team_id, _normalize_limit(limit)),
+        )
+
+    def store_team_calibration_snapshot(self, snapshot: TeamCalibrationSnapshot) -> TeamCalibrationSnapshot:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                INSERT INTO team_calibration_snapshots (
+                    snapshot_id, mission_id, team_id, produced_at, source_refs, payload
+                )
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                ON CONFLICT (snapshot_id) DO UPDATE SET
+                    mission_id = EXCLUDED.mission_id,
+                    team_id = EXCLUDED.team_id,
+                    produced_at = EXCLUDED.produced_at,
+                    source_refs = EXCLUDED.source_refs,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    snapshot.snapshot_id,
+                    snapshot.mission_id,
+                    snapshot.team_id,
+                    snapshot.produced_at,
+                    _dump_source_refs(snapshot),
+                    snapshot.model_dump_json(),
+                ),
+            )
+        return snapshot.model_copy(deep=True)
+
+    def latest_team_calibration_snapshot(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+    ) -> TeamCalibrationSnapshot | None:
+        if team_id is None:
+            return self._fetch_one(
+                TeamCalibrationSnapshot,
+                "SELECT payload FROM team_calibration_snapshots WHERE mission_id = %s ORDER BY produced_at DESC LIMIT 1",
+                (mission_id,),
+            )
+        return self._fetch_one(
+            TeamCalibrationSnapshot,
+            (
+                "SELECT payload FROM team_calibration_snapshots "
+                "WHERE mission_id = %s AND team_id = %s ORDER BY produced_at DESC LIMIT 1"
+            ),
+            (mission_id, team_id),
+        )
+
+    def list_team_calibration_snapshots(
+        self,
+        mission_id: str,
+        team_id: str | None = None,
+        limit: int = 100,
+    ) -> list[TeamCalibrationSnapshot]:
+        if team_id is None:
+            return self._fetch_many(
+                TeamCalibrationSnapshot,
+                "SELECT payload FROM team_calibration_snapshots WHERE mission_id = %s ORDER BY produced_at ASC LIMIT %s",
+                (mission_id, _normalize_limit(limit)),
+            )
+        return self._fetch_many(
+            TeamCalibrationSnapshot,
+            (
+                "SELECT payload FROM team_calibration_snapshots "
+                "WHERE mission_id = %s AND team_id = %s ORDER BY produced_at ASC LIMIT %s"
+            ),
+            (mission_id, team_id, _normalize_limit(limit)),
         )
 
     def _ensure_schema(self) -> None:
@@ -1131,6 +1340,32 @@ MISSION_STATE_POSTGRES_SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS mission_lessons_mission_idx ON mission_lessons (mission_id, created_at)",
+    """
+    CREATE TABLE IF NOT EXISTS team_calibration_signals (
+        signal_id text PRIMARY KEY,
+        mission_id text NOT NULL,
+        team_id text NOT NULL,
+        observed_at timestamptz NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS team_calibration_signals_mission_idx ON team_calibration_signals (mission_id, observed_at)",
+    "CREATE INDEX IF NOT EXISTS team_calibration_signals_team_idx ON team_calibration_signals (team_id, observed_at)",
+    """
+    CREATE TABLE IF NOT EXISTS team_calibration_snapshots (
+        snapshot_id text PRIMARY KEY,
+        mission_id text NOT NULL,
+        team_id text NOT NULL,
+        produced_at timestamptz NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS team_calibration_snapshots_mission_idx ON team_calibration_snapshots (mission_id, produced_at)",
+    "CREATE INDEX IF NOT EXISTS team_calibration_snapshots_team_idx ON team_calibration_snapshots (team_id, produced_at)",
 )
 
 

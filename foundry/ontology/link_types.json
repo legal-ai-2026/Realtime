@@ -7,6 +7,8 @@
     {"apiName": "EvidenceSupportsObservation", "from": "FieldEvidence", "to": "Observation"},
     {"apiName": "ObservationUpdatesMissionState", "from": "Observation", "to": "MissionStateEstimate"},
     {"apiName": "RecommendationUsesStateEstimate", "from": "ScenarioInjectRecommendation", "to": "MissionStateEstimate"},
+    {"apiName": "TeamCalibrationSignalSupportsSnapshot", "from": "TeamCalibrationSignal", "to": "TeamCalibrationSnapshot"},
+    {"apiName": "MissionHasTeamCalibrationSnapshot", "from": "Mission", "to": "TeamCalibrationSnapshot"},
     {"apiName": "ScenarioInjectCreatedFromRecommendation", "from": "ScenarioInject", "to": "ScenarioInjectRecommendation"},
     {"apiName": "LessonDerivedFromScenarioInject", "from": "LessonLearned", "to": "ScenarioInject"},
     {"apiName": "COACitesROERule", "from": "COA", "to": "ROERule"},

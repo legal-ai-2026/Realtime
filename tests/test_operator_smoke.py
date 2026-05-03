@@ -11,6 +11,7 @@ from spire_deploy.domain.models import (
     RecommendationKind,
     ScenarioInjectApprovalDecision,
     ScenarioInjectApprovalRequest,
+    TeamCalibrationCaptureRequest,
 )
 from spire_deploy.gateway.main import (
     app,
@@ -23,6 +24,7 @@ from spire_deploy.gateway.main import (
     get_field_evidence,
     get_lesson,
     get_scenario_inject,
+    foundry_status,
     ingest_field_evidence,
     list_missions,
     list_mission_lessons,
@@ -31,11 +33,14 @@ from spire_deploy.gateway.main import (
     list_mission_scenario_injects,
     list_mission_state_estimates,
     list_update_events,
+    mission_decision_context,
+    mission_team_calibration,
     mission_context,
     mission_dashboard,
     propose_coas,
     review_coa,
     review_scenario_inject,
+    capture_team_calibration,
 )
 
 
@@ -45,7 +50,12 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
     assert "/app" in routes
     assert "/assets" in routes
     assert "/v1/agentic/adapt" in routes
+    assert "/v1/foundry/status" in routes
+    assert "/v1/decision-outcomes/capture" in routes
+    assert "/v1/team-calibration/capture" in routes
+    assert "/v1/missions/{mission_id}/team-calibration" in routes
     assert str(frontend_index().path).endswith("index.html")
+    assert foundry_status().ready is False
     assert any(mission.mission_id == "mission-compound-iron" for mission in list_missions())
 
     context = mission_context("mission-compound-iron")
@@ -62,6 +72,7 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
 
     starting_dashboard = mission_dashboard("mission-compound-iron")
     assert starting_dashboard.mission_context.mission.mission_id == "mission-compound-iron"
+    assert mission_decision_context("mission-compound-iron").chunks
 
     ingest = ingest_field_evidence(
         FieldEvidenceInput(
@@ -78,6 +89,17 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
     assert list_mission_observations("mission-compound-iron")
     assert list_mission_state_estimates("mission-compound-iron")
     assert list_mission_recommendations("mission-compound-iron")
+
+    calibration = capture_team_calibration(
+        TeamCalibrationCaptureRequest(
+            mission_id="mission-compound-iron",
+            team_id="team-viper-31",
+            recorded_by="instructor.viper",
+            observation_summary="Radio acknowledgement was garbled but the team recovered with confirmation checks.",
+        )
+    )
+    assert calibration.latest_snapshot is not None
+    assert mission_team_calibration("mission-compound-iron", team_id="team-viper-31").signals
 
     recommendation = next(
         item for item in ingest.recommendations if item.recommendation_kind == RecommendationKind.RECOMMENDED_CHANGE
@@ -135,3 +157,4 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
     final_dashboard = mission_dashboard("mission-compound-iron")
     assert any(item.inject_id == approval.inject_id for item in final_dashboard.approved_injects)
     assert any(item.lesson.lesson_id == lesson.lesson.lesson_id for item in final_dashboard.lessons)
+    assert final_dashboard.latest_team_calibration is not None

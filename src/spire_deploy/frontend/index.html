@@ -133,6 +133,21 @@
           <section class="panel">
             <div class="panel-header">
               <div>
+                <span class="section-label">Calibration</span>
+                <h2>Team Pressure</h2>
+              </div>
+              <button id="captureCalibrationButton" type="button" class="secondary">Capture</button>
+            </div>
+            <label>
+              Observation
+              <textarea id="calibrationTextInput" rows="3">Radio acknowledgement was garbled but the team recovered with confirmation checks.</textarea>
+            </label>
+            <div id="calibrationList" class="stack calibration-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
                 <span class="section-label">Options</span>
                 <h2>Scenario Injects</h2>
               </div>

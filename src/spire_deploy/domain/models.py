@@ -148,6 +148,37 @@ class DecisionReversibility(StrEnum):
     IRREVERSIBLE = "Irreversible"
 
 
+class DecisionOutcomeCalibration(StrEnum):
+    WELL_CALIBRATED = "WellCalibrated"
+    OVERESTIMATED = "Overestimated"
+    UNDERESTIMATED = "Underestimated"
+    INCONCLUSIVE = "Inconclusive"
+
+
+class TeamCalibrationDimension(StrEnum):
+    COMMUNICATION_DISCIPLINE = "CommunicationDiscipline"
+    LEADER_HANDOFF = "LeaderHandoff"
+    TEMPO_MANAGEMENT = "TempoManagement"
+    INFORMATION_SYNTHESIS = "InformationSynthesis"
+    ROLE_CLARITY = "RoleClarity"
+    SAFETY_DISCIPLINE = "SafetyDiscipline"
+    RECOVERY_AFTER_FRICTION = "RecoveryAfterFriction"
+
+
+class TeamCalibrationTrend(StrEnum):
+    IMPROVING = "Improving"
+    STABLE = "Stable"
+    DEGRADING = "Degrading"
+    INSUFFICIENT_EVIDENCE = "InsufficientEvidence"
+
+
+class TeamCalibrationGuidance(StrEnum):
+    INCREASE_AFTER_REVIEW = "IncreaseAfterReview"
+    HOLD_CURRENT_PRESSURE = "HoldCurrentPressure"
+    REDUCE_PRESSURE = "ReducePressure"
+    COLLECT_MORE_EVIDENCE = "CollectMoreEvidence"
+
+
 class SourceRef(System3Model):
     source_system: str = Field(min_length=1)
     object_type: str = Field(min_length=1)
@@ -460,6 +491,58 @@ class LessonCaptureResponse(System3Model):
     source_refs: list[SourceRef]
 
 
+class TeamCalibrationCaptureRequest(System3Model):
+    mission_id: str
+    team_id: str = Field(min_length=1)
+    recorded_by: str = Field(min_length=1)
+    observation_summary: str = Field(min_length=1, max_length=20_000)
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class TeamCalibrationSignal(System3Model):
+    signal_id: str = Field(default_factory=lambda: f"team-cal-signal-{uuid4()}")
+    mission_id: str
+    team_id: str = Field(min_length=1)
+    dimension: TeamCalibrationDimension
+    score: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
+    summary: str = Field(min_length=1)
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class TeamCalibrationMetric(System3Model):
+    dimension: TeamCalibrationDimension
+    score: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
+    signal_count: int = Field(ge=1)
+    trend: TeamCalibrationTrend
+    rationale: str = Field(min_length=1)
+
+
+class TeamCalibrationSnapshot(System3Model):
+    snapshot_id: str = Field(default_factory=lambda: f"team-cal-snapshot-{uuid4()}")
+    mission_id: str
+    team_id: str = Field(min_length=1)
+    produced_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    metrics: list[TeamCalibrationMetric] = Field(min_length=1)
+    pressure_guidance: TeamCalibrationGuidance
+    recommended_next_observation: str = Field(min_length=1)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class TeamCalibrationReport(System3Model):
+    mission_id: str
+    team_id: str = Field(min_length=1)
+    latest_snapshot: TeamCalibrationSnapshot | None = None
+    signals: list[TeamCalibrationSignal] = Field(default_factory=list)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+
+
 class MissionContextResponse(System3Model):
     mission: Mission
     unit: Unit
@@ -478,6 +561,36 @@ class MissionDashboardResponse(System3Model):
     recommendations: list[ScenarioInjectRecommendation] = Field(default_factory=list)
     approved_injects: list[ScenarioInjectRecord] = Field(default_factory=list)
     lessons: list[LessonCaptureResponse] = Field(default_factory=list)
+    latest_team_calibration: TeamCalibrationSnapshot | None = None
+
+
+class RetrievedContextChunk(System3Model):
+    chunk_id: str
+    mission_id: str
+    title: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    source_type: str = Field(min_length=1)
+    relevance_score: float = Field(ge=0, le=1)
+    source_refs: list[SourceRef] = Field(min_length=1)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class DecisionContextResponse(System3Model):
+    mission_id: str
+    chunks: list[RetrievedContextChunk] = Field(default_factory=list)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    retrieval_modes: list[str] = Field(default_factory=list)
+    uses_vector_index: bool = False
+    uses_graph_context: bool = False
+
+
+class FoundryConnectionStatus(System3Model):
+    configured: bool
+    ready: bool
+    hostname: str | None = None
+    osdk_module: str | None = None
+    auth_mode: str | None = None
+    detail: str
 
 
 ScalarValue = str | int | float | bool | None
@@ -590,6 +703,7 @@ class AgenticAdaptationResponse(System3Model):
     evidence: AgenticExtractedEvidence
     state_snapshot: AgenticStateSnapshot
     candidate_actions: list[AgenticCandidateAction] = Field(min_length=1)
+    drafted_recommendations: list[ScenarioInjectRecommendation] = Field(default_factory=list)
     aar_card: AgenticAARCard | None = None
     human_action_required: bool = True
     source_refs: list[SourceRef] = Field(default_factory=list)
@@ -623,6 +737,34 @@ class COAApprovalResponse(System3Model):
     reviewed_by: str
     decision: COAApprovalDecision
     justification: str
+
+
+class DecisionOutcomeRequest(System3Model):
+    mission_id: str
+    object_type: Literal["COA", "ScenarioInject", "ScenarioInjectRecommendation", "AgenticAdaptation"]
+    object_id: str = Field(min_length=1)
+    recorded_by: str = Field(min_length=1)
+    outcome_summary: str = Field(min_length=1, max_length=20_000)
+    realized_benefit: float = Field(ge=0, le=1)
+    realized_harm: float = Field(ge=0, le=1)
+    calibration: DecisionOutcomeCalibration
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class DecisionOutcomeRecord(System3Model):
+    outcome_id: str = Field(default_factory=lambda: f"decision-outcome-{uuid4()}")
+    mission_id: str
+    object_type: str
+    object_id: str
+    recorded_by: str
+    outcome_summary: str
+    realized_benefit: float = Field(ge=0, le=1)
+    realized_harm: float = Field(ge=0, le=1)
+    calibration: DecisionOutcomeCalibration
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+    recorded_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class LessonsLearnedBatch(System3Model):
