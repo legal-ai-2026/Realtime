@@ -35,6 +35,8 @@ PGVECTOR_ENABLED=true
 
 Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. When `REDIS_URL` is configured, planning runs are stored in Redis; otherwise they use the in-memory fallback.
 
+For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
+
 ## Agentic Planning
 
 COA proposal runs through an explicit local agent workflow:

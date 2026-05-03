@@ -23,3 +23,5 @@ The planning workflow currently uses five local deterministic agents:
 - `PlanningGuardAgent` validates classification ceilings, required citations, and approval state before results leave the workflow.
 
 Production assumptions such as CBAC, mTLS, DoD PKI, IL5/IL6, and RMF/cATO are architecture targets. They are not mocked as false security in local code.
+
+Cross-application data sharing requirements for Postgres, Redis, FalkorDB, and pgvector are defined in [shared-data-contract.md](shared-data-contract.md).
