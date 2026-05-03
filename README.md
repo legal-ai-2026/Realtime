@@ -43,10 +43,12 @@ FOUNDRY_URL=https://<your-enrollment>.palantirfoundry.com
 FOUNDRY_OSDK_MODULE=<generated_python_osdk_package>
 FOUNDRY_CLIENT_ID=<developer-console-client-id>
 FOUNDRY_CLIENT_SECRET=<developer-console-client-secret>
+FOUNDRY_WRITE_MODE=disabled
 ```
 
 Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. Without `DATABASE_URL`, planning runs use Redis when `REDIS_URL` is configured and otherwise fall back to in-memory storage.
 When `DATABASE_URL` is configured, planning runs, generated agent outputs, COAs, rehearsal scenarios, mission-state evidence, state estimates, recommendations, approved injects, lessons, approval events, and update events are persisted in Postgres. If both `DATABASE_URL` and `REDIS_URL` are configured, Postgres is the durable store and Redis is used as a best-effort cache/checkpoint for planning runs.
+Set `FOUNDRY_WRITE_MODE=best_effort` to mirror supported local actions into the generated Foundry OSDK action client without blocking local responses. Set it to `required` only after the generated OSDK package and Foundry credentials are installed in the runtime image; failed Foundry action calls then return a 502.
 
 For frontend integration, use [docs/frontend-integration.md](docs/frontend-integration.md). For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
 For live Foundry OSDK setup, use [docs/foundry-setup.md](docs/foundry-setup.md). The gateway exposes `GET /v1/foundry/status` to confirm whether the generated OSDK module and credentials are configured.

@@ -590,6 +590,17 @@ class FoundryConnectionStatus(System3Model):
     hostname: str | None = None
     osdk_module: str | None = None
     auth_mode: str | None = None
+    write_mode: str = "disabled"
+    action_api_names: list[str] = Field(default_factory=list)
+    detail: str
+
+
+class FoundryActionInvocation(System3Model):
+    invocation_id: str = Field(default_factory=lambda: f"foundry-action-{uuid4()}")
+    action_api_name: str
+    mode: Literal["disabled", "best_effort", "required"]
+    attempted: bool
+    succeeded: bool | None = None
     detail: str
 
 

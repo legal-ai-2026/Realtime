@@ -67,7 +67,7 @@ from ..logic import (
     recommendations_from_agentic_adaptation,
     signals_from_team_calibration,
 )
-from ..osdk import build_foundry_osdk_gateway
+from ..osdk import FoundryActionError, build_foundry_action_gateway, build_foundry_osdk_gateway
 from .auth import require_service_auth
 
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
@@ -84,6 +84,7 @@ mission_state_store = build_mission_state_store(settings)
 agentic_engine = build_agentic_engine(settings)
 decision_context_retriever = build_decision_context_retriever(settings)
 foundry_osdk_gateway = build_foundry_osdk_gateway(settings)
+foundry_action_gateway = build_foundry_action_gateway(settings, foundry_osdk_gateway)
 
 
 @app.get("/", include_in_schema=False)
@@ -107,7 +108,13 @@ def infrastructure_healthz() -> list[InfrastructureCheck]:
 
 @app.get("/v1/foundry/status", response_model=FoundryConnectionStatus, dependencies=[Depends(require_service_auth)])
 def foundry_status() -> FoundryConnectionStatus:
-    return foundry_osdk_gateway.status()
+    status = foundry_osdk_gateway.status()
+    return status.model_copy(
+        update={
+            "write_mode": settings.foundry_write_mode,
+            "action_api_names": foundry_action_gateway.action_api_names(),
+        }
+    )
 
 
 @app.get("/v1/missions", response_model=list[Mission], dependencies=[Depends(require_service_auth)])
@@ -154,6 +161,17 @@ def ingest_field_evidence(request: FieldEvidenceInput) -> EvidenceIngestResponse
                 "recommendations": len(response.recommendations),
             },
         )
+    )
+    _mirror_foundry_action(
+        "IngestFieldEvidence",
+        actor_id=request.reported_by,
+        source_refs=response.state_estimate.source_refs,
+        payload={
+            "missionId": request.mission_id,
+            "reportedBy": request.reported_by,
+            "evidenceText": request.evidence_text,
+            "sourceType": request.source_type.value,
+        },
     )
     return response
 
@@ -359,6 +377,17 @@ def capture_team_calibration(request: TeamCalibrationCaptureRequest) -> TeamCali
             },
         )
     )
+    _mirror_foundry_action(
+        "CaptureTeamCalibration",
+        actor_id=request.recorded_by,
+        source_refs=report.source_refs,
+        payload={
+            "missionId": request.mission_id,
+            "teamId": request.team_id,
+            "recordedBy": request.recorded_by,
+            "observationSummary": request.observation_summary,
+        },
+    )
     return report
 
 
@@ -434,7 +463,24 @@ def propose_coas(request: COAProposeRequest) -> COAProposalResponse:
     except MissionNotFoundError as exc:
         raise HTTPException(status_code=404, detail="mission not found")
     state = planning_run_store.save(state)
-    return state.to_response(include_rehearsal_scenarios=request.include_rehearsal_scenarios)
+    response = state.to_response(include_rehearsal_scenarios=request.include_rehearsal_scenarios)
+    _mirror_foundry_action(
+        "ProposeCOA",
+        actor_id=request.requested_by,
+        source_refs=response.source_refs,
+        payload={
+            "missionId": request.mission_id,
+            "requestedBy": request.requested_by,
+        },
+    )
+    if request.include_rehearsal_scenarios:
+        _mirror_foundry_action(
+            "GenerateRehearsalScenario",
+            actor_id=request.requested_by,
+            source_refs=response.source_refs,
+            payload={"missionId": request.mission_id},
+        )
+    return response
 
 
 @app.get("/v1/coa/proposals/{run_id}", response_model=COAProposalResponse, dependencies=[Depends(require_service_auth)])
@@ -519,6 +565,17 @@ def review_scenario_inject(
                 **_decision_quality_payload(updated),
             },
         )
+    )
+    _mirror_foundry_action(
+        "ApproveScenarioInject",
+        actor_id=request.reviewed_by,
+        source_refs=updated.source_refs,
+        payload={
+            "recommendationId": updated.recommendation_id,
+            "reviewedBy": request.reviewed_by,
+            "decision": request.decision.value,
+            "justification": request.justification,
+        },
     )
     return ScenarioInjectApprovalResponse(
         inject_id=inject_id,
@@ -619,6 +676,16 @@ def capture_lesson_learned(request: LessonCaptureRequest) -> LessonCaptureRespon
             },
         )
     )
+    _mirror_foundry_action(
+        "ExtractLessonsLearned",
+        actor_id=request.recorded_by,
+        source_refs=response.source_refs,
+        payload={
+            "missionId": request.mission_id,
+            "aarText": request.aar_note,
+            "telemetry": {},
+        },
+    )
     return response
 
 
@@ -659,7 +726,48 @@ def capture_decision_outcome(request: DecisionOutcomeRequest) -> DecisionOutcome
             },
         )
     )
+    _mirror_foundry_action(
+        "CaptureDecisionOutcome",
+        actor_id=request.recorded_by,
+        source_refs=record.source_refs,
+        payload={
+            "missionId": request.mission_id,
+            "objectType": request.object_type,
+            "objectId": request.object_id,
+            "recordedBy": request.recorded_by,
+            "outcomeSummary": request.outcome_summary,
+        },
+    )
     return record
+
+
+def _mirror_foundry_action(
+    action_api_name: str,
+    actor_id: str,
+    source_refs: list[SourceRef],
+    payload: dict[str, object],
+) -> None:
+    try:
+        invocation = foundry_action_gateway.invoke(action_api_name, payload)
+    except FoundryActionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if not invocation.attempted:
+        return
+    planning_run_store.append_update_event(
+        PlanningUpdateEvent(
+            actor_id=actor_id,
+            object_type="FoundryActionInvocation",
+            object_id=invocation.invocation_id,
+            operation=action_api_name,
+            source_refs=source_refs,
+            reason=invocation.detail,
+            payload={
+                "actionApiName": action_api_name,
+                "writeMode": invocation.mode,
+                "succeeded": invocation.succeeded,
+            },
+        )
+    )
 
 
 def _mission_context_or_404(mission_id: str) -> MissionContextResponse:

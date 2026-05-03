@@ -23,6 +23,7 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
             "FOUNDRY_OSDK_MODULE": "system3_osdk",
             "FOUNDRY_CLIENT_ID": "foundry-client",
             "FOUNDRY_CLIENT_SECRET": "foundry-secret",
+            "FOUNDRY_WRITE_MODE": "best_effort",
             "DATABASE_URL": "postgresql://system3:pass@postgres:5432/system3",
             "PGVECTOR_CONNECTION_STRING": "postgresql+psycopg://system3:pass@postgres:5432/system3",
             "REDIS_URL": "redis://:pass@redis:6379/0",
@@ -48,6 +49,7 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
     assert settings.openai_base_url == "https://api.openai.com/v1"
     assert settings.foundry_url == "https://example.palantirfoundry.com"
     assert settings.foundry_osdk_module == "system3_osdk"
+    assert settings.foundry_write_mode == "best_effort"
     assert settings.configured_backends == {"postgres", "redis", "falkordb", "pgvector", "foundry"}
     assert settings.postgres_port == 5432
     assert settings.redis_port == 6379
@@ -85,6 +87,7 @@ def test_redacted_summary_hides_url_passwords() -> None:
     assert summary["openai_configured"] is False
     assert summary["foundry_url"] == "https://example.palantirfoundry.com"
     assert summary["foundry_token_configured"] is True
+    assert summary["foundry_write_mode"] == "disabled"
 
 
 def test_load_settings_rejects_invalid_backend_urls() -> None:
@@ -95,6 +98,11 @@ def test_load_settings_rejects_invalid_backend_urls() -> None:
 def test_load_settings_rejects_invalid_boolean() -> None:
     with pytest.raises(ValueError, match="PGVECTOR_ENABLED"):
         load_settings({"PGVECTOR_ENABLED": "sometimes"})
+
+
+def test_load_settings_rejects_invalid_foundry_write_mode() -> None:
+    with pytest.raises(ValueError, match="FOUNDRY_WRITE_MODE"):
+        load_settings({"FOUNDRY_WRITE_MODE": "always"})
 
 
 def test_load_settings_rejects_invalid_port() -> None:

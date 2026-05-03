@@ -44,7 +44,7 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `POST /v1/decision-outcomes/capture`
 - `GET /v1/update-events`
 
-`GET /v1/foundry/status` reports whether the generated Foundry OSDK module and credentials are configured and importable. It never returns tokens, client secrets, or full credential material.
+`GET /v1/foundry/status` reports whether the generated Foundry OSDK module and credentials are configured and importable. It also returns the configured Foundry write mode and supported action API names. It never returns tokens, client secrets, or full credential material.
 
 `POST /v1/evidence/ingest` accepts `FieldEvidenceInput` and returns the closed-loop mission/training-state response:
 

@@ -12,6 +12,7 @@ The Python package lives in `src/spire_deploy/`.
 - `domain/repository.py` loads deterministic synthetic fixtures.
 - `infra/health.py` checks configured external datastore reachability without exposing credentials.
 - `osdk/client.py` contains the dynamic Foundry OSDK construction boundary. It imports the generated OSDK package named by `FOUNDRY_OSDK_MODULE` and constructs a `FoundryClient` when Foundry credentials are configured.
+- `osdk/actions.py` mirrors supported local API actions into generated Foundry OSDK action callables when `FOUNDRY_WRITE_MODE` is `best_effort` or `required`.
 - `logic/agentic_bridge.py` converts model-backed adaptation candidates into persisted scenario-inject recommendations for the existing human review path.
 - `logic/decision_support.py` contains deterministic decision-science helpers for decision framing, utility scoring, uncertainty, value of information, and reliance guidance.
 - `logic/retrieval.py` returns mission-scoped decision context and records whether pgvector/FalkorDB-backed context is configured.
@@ -24,7 +25,7 @@ The Python package lives in `src/spire_deploy/`.
 - `cross_service/webhooks.py` implements outbound webhook delivery with idempotency keys, timeouts, and 5xx retry behavior.
 - `config.py` reads optional external infrastructure connection settings from environment variables and can produce redacted diagnostics.
 
-Run `python scripts/generate_synthetic.py` before starting the gateway if fixture files are missing. Start the service with `SYSTEM3_API_KEY` set. To enable model-backed adaptation, also set `OPENAI_API_KEY`; `OPENAI_MODEL` defaults to `gpt-5.4-mini`. To enable the Foundry OSDK boundary, set `FOUNDRY_URL`, `FOUNDRY_OSDK_MODULE`, and either `FOUNDRY_CLIENT_ID` / `FOUNDRY_CLIENT_SECRET` or a local-development `FOUNDRY_TOKEN`.
+Run `python scripts/generate_synthetic.py` before starting the gateway if fixture files are missing. Start the service with `SYSTEM3_API_KEY` set. To enable model-backed adaptation, also set `OPENAI_API_KEY`; `OPENAI_MODEL` defaults to `gpt-5.4-mini`. To enable the Foundry OSDK boundary, set `FOUNDRY_URL`, `FOUNDRY_OSDK_MODULE`, and either `FOUNDRY_CLIENT_ID` / `FOUNDRY_CLIENT_SECRET` or a local-development `FOUNDRY_TOKEN`. Set `FOUNDRY_WRITE_MODE=best_effort` to mirror local actions into Foundry without blocking responses, or `required` after the generated OSDK package and action permissions are verified.
 
 Decision-quality metadata is generated in-process and stored inside existing JSON payloads. It is not a validated operational prediction: it is reviewer-facing support that makes objectives, uncertainty, utility tradeoffs, and reliance guidance explicit while preserving the human approval gate.
 

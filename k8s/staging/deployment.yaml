@@ -1,0 +1,168 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: realtime-config
+  namespace: staging
+data:
+  ENVIRONMENT: "staging"
+  LOG_LEVEL: "info"
+  FOUNDRY_WRITE_MODE: "best_effort"
+  POSTGRES_HOST: "postgres-pgvector.graph-stack.svc.cluster.local"
+  POSTGRES_PORT: "5432"
+  POSTGRES_SSLMODE: "disable"
+  REDIS_HOST: "redis-master.graph-stack.svc.cluster.local"
+  REDIS_PORT: "6379"
+  FALKORDB_HOST: "falkordb.graph-stack.svc.cluster.local"
+  FALKORDB_PORT: "6379"
+  PGVECTOR_ENABLED: "true"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realtime
+  namespace: staging
+  labels:
+    app: realtime
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: realtime
+  template:
+    metadata:
+      labels:
+        app: realtime
+    spec:
+      containers:
+        - name: realtime
+          image: 192.168.0.247:5000/realtime:IMAGE_TAG
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: realtime-config
+          env:
+            - name: SYSTEM3_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: SYSTEM3_API_KEY
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: OPENAI_API_KEY
+                  optional: true
+            - name: OPENAI_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: OPENAI_MODEL
+                  optional: true
+            - name: OPENAI_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: OPENAI_BASE_URL
+                  optional: true
+            - name: FOUNDRY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: FOUNDRY_URL
+                  optional: true
+            - name: FOUNDRY_OSDK_MODULE
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: FOUNDRY_OSDK_MODULE
+                  optional: true
+            - name: FOUNDRY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: FOUNDRY_CLIENT_ID
+                  optional: true
+            - name: FOUNDRY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: FOUNDRY_CLIENT_SECRET
+                  optional: true
+            - name: FOUNDRY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: FOUNDRY_TOKEN
+                  optional: true
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: DATABASE_URL
+                  optional: true
+            - name: PGVECTOR_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: PGVECTOR_CONNECTION_STRING
+                  optional: true
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: REDIS_URL
+                  optional: true
+            - name: FALKORDB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: realtime-secrets
+                  key: FALKORDB_URL
+                  optional: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /v1/healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /v1/healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime
+  namespace: staging
+  labels:
+    app: realtime
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 192.168.0.253
+  selector:
+    app: realtime
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000

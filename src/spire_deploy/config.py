@@ -13,6 +13,7 @@ FOUNDRY_OSDK_MODULE_ENV = "FOUNDRY_OSDK_MODULE"
 FOUNDRY_CLIENT_ID_ENV = "FOUNDRY_CLIENT_ID"
 FOUNDRY_CLIENT_SECRET_ENV = "FOUNDRY_CLIENT_SECRET"
 FOUNDRY_TOKEN_ENV = "FOUNDRY_TOKEN"
+FOUNDRY_WRITE_MODE_ENV = "FOUNDRY_WRITE_MODE"
 DATABASE_URL_ENV = "DATABASE_URL"
 PGVECTOR_CONNECTION_STRING_ENV = "PGVECTOR_CONNECTION_STRING"
 REDIS_URL_ENV = "REDIS_URL"
@@ -22,6 +23,7 @@ PGVECTOR_ENABLED_ENV = "PGVECTOR_ENABLED"
 
 TRUE_VALUES = {"1", "true", "yes", "on"}
 FALSE_VALUES = {"0", "false", "no", "off"}
+FOUNDRY_WRITE_MODES = {"disabled", "best_effort", "required"}
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class InfrastructureSettings:
     foundry_client_id: str | None = field(default=None, repr=False)
     foundry_client_secret: str | None = field(default=None, repr=False)
     foundry_token: str | None = field(default=None, repr=False)
+    foundry_write_mode: str = "disabled"
     database_url: str | None = None
     pgvector_connection_string: str | None = None
     redis_url: str | None = None
@@ -83,6 +86,7 @@ class InfrastructureSettings:
             "foundry_osdk_module": self.foundry_osdk_module,
             "foundry_client_configured": bool(self.foundry_client_id and self.foundry_client_secret),
             "foundry_token_configured": bool(self.foundry_token),
+            "foundry_write_mode": self.foundry_write_mode,
             "pgvector_connection_string": _redact_url(self.pgvector_connection_string),
             "redis_url": _redact_url(self.redis_url),
             "falkordb_url": _redact_url(self.falkordb_url),
@@ -108,6 +112,7 @@ def load_settings(environ: dict[str, str] | None = None) -> InfrastructureSettin
     falkordb_browser_url = _optional_env(env, FALKORDB_BROWSER_URL_ENV)
     openai_base_url = _optional_env(env, OPENAI_BASE_URL_ENV) or "https://api.openai.com/v1"
     foundry_url = _optional_env(env, FOUNDRY_URL_ENV)
+    foundry_write_mode = (_optional_env(env, FOUNDRY_WRITE_MODE_ENV) or "disabled").lower()
 
     _validate_url(DATABASE_URL_ENV, database_url, {"postgres", "postgresql"})
     _validate_url(PGVECTOR_CONNECTION_STRING_ENV, pgvector_connection_string, {"postgresql+psycopg"})
@@ -116,6 +121,9 @@ def load_settings(environ: dict[str, str] | None = None) -> InfrastructureSettin
     _validate_url(FALKORDB_BROWSER_URL_ENV, falkordb_browser_url, {"http", "https"})
     _validate_url(OPENAI_BASE_URL_ENV, openai_base_url, {"http", "https"})
     _validate_url(FOUNDRY_URL_ENV, foundry_url, {"http", "https"})
+    if foundry_write_mode not in FOUNDRY_WRITE_MODES:
+        allowed = ", ".join(sorted(FOUNDRY_WRITE_MODES))
+        raise ValueError(f"{FOUNDRY_WRITE_MODE_ENV} must be one of: {allowed}")
     pgvector_enabled = _bool_env(
         env,
         PGVECTOR_ENABLED_ENV,
@@ -132,6 +140,7 @@ def load_settings(environ: dict[str, str] | None = None) -> InfrastructureSettin
         foundry_client_id=_optional_env(env, FOUNDRY_CLIENT_ID_ENV),
         foundry_client_secret=_optional_env(env, FOUNDRY_CLIENT_SECRET_ENV),
         foundry_token=_optional_env(env, FOUNDRY_TOKEN_ENV),
+        foundry_write_mode=foundry_write_mode,
         database_url=database_url,
         pgvector_connection_string=pgvector_connection_string,
         redis_url=redis_url,
