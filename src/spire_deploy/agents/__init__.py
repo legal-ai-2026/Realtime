@@ -1,5 +1,13 @@
 from .contracts import AgentName, AgentResult, AgentStatus, COAProposalResponse, EvidenceRef, PlanningState
-from .local import COACriticAgent, EnemyPatternMinerAgent, MissionContextAgent, MissionNotFoundError, ScenarioGeneratorAgent
+from .local import (
+    COACriticAgent,
+    EnemyPatternMinerAgent,
+    MissionContextAgent,
+    MissionNotFoundError,
+    PlanningGuardAgent,
+    PlanningGuardrailError,
+    ScenarioGeneratorAgent,
+)
 from .orchestrator import PlanningOrchestrator
 
 __all__ = [
@@ -12,6 +20,8 @@ __all__ = [
     "EnemyPatternMinerAgent",
     "MissionContextAgent",
     "MissionNotFoundError",
+    "PlanningGuardAgent",
+    "PlanningGuardrailError",
     "PlanningState",
     "PlanningOrchestrator",
     "ScenarioGeneratorAgent",

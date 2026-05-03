@@ -67,6 +67,7 @@ def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
         AgentName.ENEMY_PATTERN_MINER.value,
         AgentName.SCENARIO_GENERATOR.value,
         AgentName.COA_CRITIC.value,
+        AgentName.PLANNING_GUARD.value,
     ]
 
 
@@ -85,6 +86,7 @@ def test_propose_coas_can_hide_rehearsals_without_skipping_agent_trace() -> None
         AgentName.ENEMY_PATTERN_MINER,
         AgentName.SCENARIO_GENERATOR,
         AgentName.COA_CRITIC,
+        AgentName.PLANNING_GUARD,
     ]
 
 

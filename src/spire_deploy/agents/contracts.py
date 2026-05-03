@@ -13,6 +13,7 @@ class AgentName(StrEnum):
     ENEMY_PATTERN_MINER = "EnemyPatternMinerAgent"
     SCENARIO_GENERATOR = "ScenarioGeneratorAgent"
     COA_CRITIC = "COACriticAgent"
+    PLANNING_GUARD = "PlanningGuardAgent"
 
 
 class AgentStatus(StrEnum):

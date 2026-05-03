@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from ..domain.models import COAState, ClassificationMarking
 from ..domain.repository import SyntheticRepository
 from ..logic.local_stubs import generate_coas_from_scenarios, generate_rehearsal_scenarios
 from .contracts import AgentName, AgentResult, AgentStatus, EvidenceRef, PlanningState
 
 
 class MissionNotFoundError(ValueError):
+    pass
+
+
+class PlanningGuardrailError(ValueError):
     pass
 
 
@@ -127,7 +132,83 @@ class COACriticAgent:
         return state.append_result(result, coas=coas)
 
 
+class PlanningGuardAgent:
+    name = AgentName.PLANNING_GUARD
+
+    def run(self, state: PlanningState) -> PlanningState:
+        context = _require_context(state)
+        failures = self._collect_failures(state)
+        input_refs = [
+            EvidenceRef(source_type="Mission", source_id=context.mission.mission_id),
+            *[EvidenceRef(source_type="COA", source_id=coa.coa_id) for coa in state.coas],
+            *[
+                EvidenceRef(source_type="RehearsalScenario", source_id=scenario.scenario_id)
+                for scenario in state.rehearsal_scenarios
+            ],
+        ]
+        result = AgentResult(
+            agent_name=self.name,
+            status=AgentStatus.FAILED if failures else AgentStatus.SUCCEEDED,
+            summary=(
+                "Validated classification ceiling, required citations, and human approval gate."
+                if not failures
+                else "Planning guardrails failed."
+            ),
+            input_refs=input_refs,
+            warnings=failures,
+            metrics={
+                "checkedCoas": len(state.coas),
+                "checkedScenarios": len(state.rehearsal_scenarios),
+                "classificationCeiling": context.mission.classification_ceiling.value,
+            },
+        )
+        updated = state.append_result(result)
+        if failures:
+            raise PlanningGuardrailError("; ".join(failures))
+        return updated
+
+    def _collect_failures(self, state: PlanningState) -> list[str]:
+        context = _require_context(state)
+        failures: list[str] = []
+        ceiling = context.mission.classification_ceiling
+        mission_roe_ids = set(context.mission.roe_rule_ids)
+        mission_intel_ids = set(context.mission.intel_report_ids)
+
+        for coa in state.coas:
+            if _exceeds_ceiling(coa.classification_marking, ceiling):
+                failures.append(f"{coa.coa_id} exceeds mission classification ceiling {ceiling.value}")
+            if coa.state == COAState.APPROVED:
+                failures.append(f"{coa.coa_id} is approved before the required human approval gate")
+            if not mission_roe_ids.issubset(coa.cited_roe_rule_ids):
+                failures.append(f"{coa.coa_id} is missing required ROE citations")
+            if not set(coa.cited_intel_report_ids).issubset(mission_intel_ids):
+                failures.append(f"{coa.coa_id} cites intel outside mission context")
+
+        for scenario in state.rehearsal_scenarios:
+            if _exceeds_ceiling(scenario.classification_marking, ceiling):
+                failures.append(f"{scenario.scenario_id} exceeds mission classification ceiling {ceiling.value}")
+            if not scenario.cited_pattern_ids:
+                failures.append(f"{scenario.scenario_id} is missing enemy pattern citations")
+            if not mission_roe_ids.issubset(scenario.cited_roe_rule_ids):
+                failures.append(f"{scenario.scenario_id} is missing required ROE citations")
+
+        return failures
+
+
 def _require_context(state: PlanningState):
     if state.context is None:
         raise RuntimeError("mission context must be loaded before running this agent")
     return state.context
+
+
+def _exceeds_ceiling(marking: ClassificationMarking, ceiling: ClassificationMarking) -> bool:
+    return _classification_rank(marking) > _classification_rank(ceiling)
+
+
+def _classification_rank(marking: ClassificationMarking) -> int:
+    ranks = {
+        ClassificationMarking.UNCLASSIFIED: 0,
+        ClassificationMarking.FOUO: 1,
+        ClassificationMarking.CUI: 2,
+    }
+    return ranks[marking]
