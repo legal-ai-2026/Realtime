@@ -37,12 +37,27 @@ class RedisPlanningRunStore(PlanningRunStore):
         self.ttl_seconds = ttl_seconds
 
     @classmethod
-    def from_url(cls, redis_url: str, key_prefix: str = "system3:planning-run", ttl_seconds: int = 86_400):
+    def from_url(
+        cls,
+        redis_url: str,
+        key_prefix: str = "system3:planning-run",
+        ttl_seconds: int = 86_400,
+        socket_timeout_seconds: float = 2.0,
+    ):
         try:
             import redis
         except ImportError as exc:
             raise RuntimeError("redis package is required when REDIS_URL is configured") from exc
-        return cls(redis.Redis.from_url(redis_url, decode_responses=True), key_prefix=key_prefix, ttl_seconds=ttl_seconds)
+        return cls(
+            redis.Redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_connect_timeout=socket_timeout_seconds,
+                socket_timeout=socket_timeout_seconds,
+            ),
+            key_prefix=key_prefix,
+            ttl_seconds=ttl_seconds,
+        )
 
     def save(self, state: PlanningState) -> PlanningState:
         payload = state.model_dump_json()
