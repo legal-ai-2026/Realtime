@@ -70,10 +70,10 @@ Mission-state read endpoints:
 
 - `recommendationId`
 - `reviewedBy`
-- `decision`, either `Approve` or `Reject`
+- `decision`, one of `Approve`, `Reject`, or `Defer`
 - `justification`
 
-Approval creates a scenario inject only when all policy checks passed. Rejection records the recommendation as rejected. Both paths write `PlanningUpdateEvent` entries.
+Approval creates a scenario inject only when all policy checks passed. Rejection records the recommendation as rejected. Deferral records the recommendation as deferred without creating an inject. All review paths write `PlanningUpdateEvent` entries.
 
 `POST /v1/lessons-learned/capture` accepts `LessonCaptureRequest` and writes a lesson from an approved scenario inject plus an AAR note. The response includes the `LessonLearned` object and source refs back to the approved inject and evidence bundle.
 

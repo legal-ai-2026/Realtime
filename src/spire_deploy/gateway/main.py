@@ -34,6 +34,7 @@ from ..domain.models import (
     MissionStateEstimate,
     Observation,
     ROEStatus,
+    ScenarioInjectApprovalDecision,
     ScenarioInjectApprovalRequest,
     ScenarioInjectApprovalResponse,
     ScenarioInjectRecommendation,
@@ -331,12 +332,16 @@ def review_scenario_inject(
     recommendation = mission_state_store.get_recommendation(recommendation_id)
     if recommendation is None:
         raise HTTPException(status_code=404, detail="scenario inject recommendation not found")
-    if request.decision == COAApprovalDecision.APPROVE:
+    if request.decision == ScenarioInjectApprovalDecision.APPROVE:
         failed_checks = [check for check in recommendation.evidence_bundle.policy_checks if not check.passed]
         if failed_checks:
             raise HTTPException(status_code=400, detail="scenario inject has failed policy checks")
 
-    new_state = ScenarioInjectState.APPROVED if request.decision == COAApprovalDecision.APPROVE else ScenarioInjectState.REJECTED
+    new_state = {
+        ScenarioInjectApprovalDecision.APPROVE: ScenarioInjectState.APPROVED,
+        ScenarioInjectApprovalDecision.REJECT: ScenarioInjectState.REJECTED,
+        ScenarioInjectApprovalDecision.DEFER: ScenarioInjectState.DEFERRED,
+    }[request.decision]
     updated = recommendation.model_copy(update={"state": new_state})
     inject_id = f"inject-{uuid4()}" if new_state == ScenarioInjectState.APPROVED else None
     if inject_id is not None:

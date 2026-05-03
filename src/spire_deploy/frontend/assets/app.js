@@ -206,7 +206,7 @@ async function reviewRecommendation(recommendation, decision) {
       }),
     });
     await refreshDashboard();
-    showToast(`Scenario recommendation ${decision.toLowerCase()}d.`);
+    showToast(`Scenario recommendation ${decisionPastTense(decision)}.`);
   } catch (error) {
     showToast(error.message, true);
   }
@@ -453,6 +453,7 @@ function renderRecommendations(recommendations) {
         }),
         elem("div", { className: "button-row" }, [
           actionButton("Reject", "secondary", () => reviewRecommendation(recommendation, "Reject")),
+          actionButton("Defer", "secondary", () => reviewRecommendation(recommendation, "Defer")),
           actionButton("Approve", "", () => reviewRecommendation(recommendation, "Approve"), failed.length > 0),
         ]),
       ]);
@@ -591,7 +592,14 @@ function facts(items) {
 
 function pill(value) {
   const normalized = String(value || "Proposed").toLowerCase();
-  const className = normalized === "approved" ? "approved" : normalized === "rejected" ? "rejected" : "proposed";
+  const className =
+    normalized === "approved"
+      ? "approved"
+      : normalized === "rejected"
+        ? "rejected"
+        : normalized === "deferred"
+          ? "deferred"
+          : "proposed";
   return elem("span", { className: `pill ${className}`, text: formatEnum(value) });
 }
 
@@ -675,6 +683,19 @@ function clear(node) {
 
 function setText(node, value) {
   node.textContent = value;
+}
+
+function decisionPastTense(decision) {
+  if (decision === "Approve") {
+    return "approved";
+  }
+  if (decision === "Reject") {
+    return "rejected";
+  }
+  if (decision === "Defer") {
+    return "deferred";
+  }
+  return String(decision || "updated").toLowerCase();
 }
 
 function formatEnum(value) {

@@ -43,6 +43,7 @@ from spire_deploy.domain.models import (
     LessonCaptureRequest,
     MissionAssignmentRequest,
     RecommendationKind,
+    ScenarioInjectApprovalDecision,
     ScenarioInjectApprovalRequest,
     ScenarioInjectState,
     SourceRef,
@@ -172,7 +173,7 @@ def test_mission_state_read_endpoints_return_persisted_loop() -> None:
         ScenarioInjectApprovalRequest(
             recommendation_id=recommendation.recommendation_id,
             reviewed_by="commander.viper",
-            decision=COAApprovalDecision.APPROVE,
+            decision=ScenarioInjectApprovalDecision.APPROVE,
             justification="Approved bounded training inject.",
         ),
     )
@@ -405,7 +406,7 @@ def test_scenario_inject_approval_and_lesson_capture_close_training_loop() -> No
         ScenarioInjectApprovalRequest(
             recommendation_id=recommendation.recommendation_id,
             reviewed_by="commander.viper",
-            decision=COAApprovalDecision.APPROVE,
+            decision=ScenarioInjectApprovalDecision.APPROVE,
             justification="Approved bounded training inject.",
         ),
     )
@@ -446,11 +447,53 @@ def test_scenario_inject_approval_rejects_mismatched_recommendation_id() -> None
             ScenarioInjectApprovalRequest(
                 recommendation_id="scenario-rec-mismatch",
                 reviewed_by="commander.viper",
-                decision=COAApprovalDecision.APPROVE,
+                decision=ScenarioInjectApprovalDecision.APPROVE,
                 justification="mismatch should fail",
             ),
         )
     assert exc.value.status_code == 400
+
+
+def test_scenario_inject_review_can_defer_recommendation_without_creating_inject() -> None:
+    ingest = ingest_field_evidence(
+        FieldEvidenceInput(
+            mission_id="mission-compound-iron",
+            reported_by="instructor.viper",
+            source_type=EvidenceSourceType.INSTRUCTOR_OBSERVATION,
+            evidence_text="Comms were delayed but instructor wants more evidence before adding friction.",
+        )
+    )
+    recommendation = next(
+        item for item in ingest.recommendations if item.recommendation_kind == RecommendationKind.RECOMMENDED_CHANGE
+    )
+
+    response = review_scenario_inject(
+        recommendation.recommendation_id,
+        ScenarioInjectApprovalRequest(
+            recommendation_id=recommendation.recommendation_id,
+            reviewed_by="commander.viper",
+            decision=ScenarioInjectApprovalDecision.DEFER,
+            justification="Collect another observation window before changing the scenario.",
+        ),
+    )
+
+    assert response.inject_id is None
+    assert response.recommendation.state == ScenarioInjectState.DEFERRED
+    inject_recommendation_ids = {
+        item.recommendation.recommendation_id for item in list_mission_scenario_injects("mission-compound-iron")
+    }
+    assert response.recommendation.recommendation_id not in inject_recommendation_ids
+    persisted = next(
+        item
+        for item in list_mission_recommendations("mission-compound-iron")
+        if item.recommendation_id == recommendation.recommendation_id
+    )
+    assert persisted.state == ScenarioInjectState.DEFERRED
+    update_events = list_update_events(
+        object_type="ScenarioInjectRecommendation",
+        object_id=recommendation.recommendation_id,
+    )
+    assert update_events[-1].operation == ScenarioInjectApprovalDecision.DEFER.value
 
 
 def test_approval_event_endpoint_returns_404_for_missing_run() -> None:

@@ -117,6 +117,12 @@ class COAApprovalDecision(StrEnum):
     REJECT = "Reject"
 
 
+class ScenarioInjectApprovalDecision(StrEnum):
+    APPROVE = "Approve"
+    REJECT = "Reject"
+    DEFER = "Defer"
+
+
 class SourceRef(System3Model):
     source_system: str = Field(min_length=1)
     object_type: str = Field(min_length=1)
@@ -227,7 +233,7 @@ class EvidenceIngestResponse(System3Model):
 class ScenarioInjectApprovalRequest(System3Model):
     recommendation_id: str
     reviewed_by: str = Field(min_length=1)
-    decision: COAApprovalDecision
+    decision: ScenarioInjectApprovalDecision
     justification: str = Field(min_length=1)
 
 
@@ -235,7 +241,7 @@ class ScenarioInjectApprovalResponse(System3Model):
     inject_id: str | None = None
     recommendation: ScenarioInjectRecommendation
     reviewed_by: str
-    decision: COAApprovalDecision
+    decision: ScenarioInjectApprovalDecision
     justification: str
 
 

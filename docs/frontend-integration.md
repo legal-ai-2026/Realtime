@@ -263,6 +263,17 @@ Reject request:
 }
 ```
 
+Defer request:
+
+```json
+{
+  "recommendationId": "scenario-rec-...",
+  "reviewedBy": "commander.viper",
+  "decision": "Defer",
+  "justification": "Collect another observation window before changing the scenario."
+}
+```
+
 Approval response:
 
 ```json
@@ -278,7 +289,7 @@ Approval response:
 }
 ```
 
-If approval succeeds, store `injectId`; it is required for lesson capture.
+If approval succeeds, store `injectId`; it is required for lesson capture. Reject and defer responses return `injectId: null` and keep the review attached to the recommendation object.
 
 If policy checks fail, the backend returns `400`. The frontend should keep the card in `Proposed` state and show the failed policy checks.
 
@@ -436,6 +447,7 @@ Use these as frontend starter types. Keep them close to the OpenAPI schema gener
 ```ts
 export type ClassificationMarking = "UNCLASSIFIED" | "CUI" | "FOUO";
 export type ApprovalDecision = "Approve" | "Reject";
+export type ScenarioInjectApprovalDecision = ApprovalDecision | "Defer";
 export type RecommendationKind = "RecommendedChange" | "SaferFallback" | "HoldCurrentState";
 export type ScenarioInjectState = "Proposed" | "Approved" | "Rejected" | "Deferred";
 
@@ -569,7 +581,7 @@ export interface EvidenceIngestResponse {
 export interface ScenarioInjectApprovalRequest {
   recommendationId: string;
   reviewedBy: string;
-  decision: ApprovalDecision;
+  decision: ScenarioInjectApprovalDecision;
   justification: string;
 }
 
@@ -577,7 +589,7 @@ export interface ScenarioInjectApprovalResponse {
   injectId?: string | null;
   recommendation: ScenarioInjectRecommendation;
   reviewedBy: string;
-  decision: ApprovalDecision;
+  decision: ScenarioInjectApprovalDecision;
   justification: string;
 }
 

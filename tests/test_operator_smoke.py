@@ -9,6 +9,7 @@ from spire_deploy.domain.models import (
     LessonCaptureRequest,
     MissionAssignmentRequest,
     RecommendationKind,
+    ScenarioInjectApprovalDecision,
     ScenarioInjectApprovalRequest,
 )
 from spire_deploy.gateway.main import (
@@ -85,7 +86,7 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
         ScenarioInjectApprovalRequest(
             recommendation_id=recommendation.recommendation_id,
             reviewed_by="commander.viper",
-            decision=COAApprovalDecision.APPROVE,
+            decision=ScenarioInjectApprovalDecision.APPROVE,
             justification="Approved by operator smoke test.",
         ),
     )

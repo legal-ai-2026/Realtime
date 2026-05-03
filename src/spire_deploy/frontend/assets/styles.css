@@ -405,6 +405,11 @@ h3 {
   color: var(--teal-dark);
 }
 
+.pill.deferred {
+  background: #f3ead8;
+  color: var(--amber);
+}
+
 .policy-list {
   display: grid;
   gap: 6px;
