@@ -59,6 +59,7 @@ POST /v1/scenario-injects/{recommendationId}/approval
 POST /v1/lessons-learned/capture
 GET  /v1/lessons/{lessonId}
 GET  /v1/missions/{missionId}/lessons
+POST /v1/agentic/adapt
 POST /v1/coa/propose
 GET  /v1/coa/proposals/{runId}
 GET  /v1/coa/proposals/{runId}/approval-events
@@ -312,6 +313,42 @@ Treat `injectId` as the durable execution/approval object ID and `recommendation
 }
 ```
 
+### Agentic Adaptation Panel
+
+Enable the panel only when the gateway is configured with `OPENAI_API_KEY`. The frontend should never collect or transmit the OpenAI key; the gateway owns model credentials.
+
+```http
+POST /v1/agentic/adapt
+```
+
+Request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "requestedBy": "instructor.viper",
+  "studentId": "team-viper-31",
+  "voiceTranscript": "Radio acknowledgement was garbled and delayed decision handoff slowed movement.",
+  "ocrText": "Synthetic OR page: NOGO on leader recon sequencing.",
+  "instructorNotes": "Generate instructor decision support only.",
+  "missionMetadata": {
+    "trainingMode": true
+  },
+  "sourceRefs": []
+}
+```
+
+Display:
+
+- extracted evidence and missing fields
+- latent state estimates and confidence
+- candidate action objective terms
+- `PASS`, `WARN`, or `BLOCK` safety audit decisions
+- AAR preview
+- agent trace with prompt versions and model ID
+
+Do not render an execute button from this response. The output is a draft adaptation recommendation and still requires the normal instructor approval flow.
+
 ### Lesson Capture
 
 After an approved scenario inject and AAR note:
@@ -450,6 +487,8 @@ export type ApprovalDecision = "Approve" | "Reject";
 export type ScenarioInjectApprovalDecision = ApprovalDecision | "Defer";
 export type RecommendationKind = "RecommendedChange" | "SaferFallback" | "HoldCurrentState";
 export type ScenarioInjectState = "Proposed" | "Approved" | "Rejected" | "Deferred";
+export type AgenticAuditDecision = "PASS" | "WARN" | "BLOCK";
+export type ScalarValue = string | number | boolean | null;
 
 export interface SourceRef {
   sourceSystem: string;
@@ -623,6 +662,57 @@ export interface MissionDashboardResponse {
   approvedInjects: ScenarioInjectRecord[];
   lessons: LessonCaptureResponse[];
 }
+
+export interface AgenticAdaptationRequest {
+  missionId: string;
+  requestedBy: string;
+  studentId?: string | null;
+  voiceTranscript?: string | null;
+  ocrText?: string | null;
+  instructorNotes?: string | null;
+  missionMetadata?: Record<string, ScalarValue>;
+  sourceRefs?: SourceRef[];
+}
+
+export interface AgenticSafetyAudit {
+  decision: AgenticAuditDecision;
+  reasonCode?: string | null;
+  explanation: string;
+  doctrineRefs: string[];
+}
+
+export interface AgenticCandidateAction {
+  candidateId: string;
+  action: string;
+  parameters: Record<string, ScalarValue>;
+  targetDimension: string;
+  objectiveTerms: {
+    learningGain: number;
+    transferGain: number;
+    fatigueRisk: number;
+    safetyRisk: number;
+    fairnessPenalty: number;
+    confidencePenalty: number;
+    objectiveScore: number;
+  };
+  rationale: string[];
+  evidenceRefs: SourceRef[];
+  safetyAudit: AgenticSafetyAudit;
+}
+
+export interface AgenticAdaptationResponse {
+  adaptationId: string;
+  missionId: string;
+  producedAt: string;
+  model: string;
+  evidence: unknown;
+  stateSnapshot: unknown;
+  candidateActions: AgenticCandidateAction[];
+  aarCard?: unknown | null;
+  humanActionRequired: boolean;
+  sourceRefs: SourceRef[];
+  agentTrace: unknown[];
+}
 ```
 
 ## Fetch Wrapper
@@ -681,6 +771,13 @@ export function getEvidenceIngest(evidenceId: string) {
 
 export function listMissionRecommendations(missionId: string) {
   return system3Fetch<ScenarioInjectRecommendation[]>(`/v1/missions/${missionId}/recommendations`);
+}
+
+export function runAgenticAdaptation(input: AgenticAdaptationRequest) {
+  return system3Fetch<AgenticAdaptationResponse>("/v1/agentic/adapt", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 ```
 

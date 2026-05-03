@@ -16,6 +16,9 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
     settings = load_settings(
         {
             "SYSTEM3_API_KEY": "local-key",
+            "OPENAI_API_KEY": "openai-key",
+            "OPENAI_MODEL": "gpt-5.4-mini",
+            "OPENAI_BASE_URL": "https://api.openai.com/v1",
             "DATABASE_URL": "postgresql://system3:pass@postgres:5432/system3",
             "PGVECTOR_CONNECTION_STRING": "postgresql+psycopg://system3:pass@postgres:5432/system3",
             "REDIS_URL": "redis://:pass@redis:6379/0",
@@ -36,6 +39,9 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
         }
     )
     assert settings.require_api_key() == "local-key"
+    assert settings.openai_api_key == "openai-key"
+    assert settings.openai_model == "gpt-5.4-mini"
+    assert settings.openai_base_url == "https://api.openai.com/v1"
     assert settings.configured_backends == {"postgres", "redis", "falkordb", "pgvector"}
     assert settings.postgres_port == 5432
     assert settings.redis_port == 6379
@@ -67,6 +73,7 @@ def test_redacted_summary_hides_url_passwords() -> None:
     assert summary["database_url"] == "postgresql://system3:***@postgres:5432/system3"
     assert summary["redis_url"] == "redis://***@redis:6379/0"
     assert summary["falkordb_url"] == "redis://***@falkordb:6379"
+    assert summary["openai_configured"] is False
 
 
 def test_load_settings_rejects_invalid_backend_urls() -> None:

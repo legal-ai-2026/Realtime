@@ -15,6 +15,7 @@ const appState = {
   missions: [],
   dashboard: null,
   coaProposal: null,
+  agenticAdaptation: null,
   events: [],
 };
 
@@ -44,6 +45,7 @@ function cacheDom() {
     "evidenceTextInput",
     "refreshButton",
     "generateCoaButton",
+    "agenticAdaptButton",
     "eventsButton",
     "connectionStatus",
     "stateStatus",
@@ -61,6 +63,7 @@ function cacheDom() {
     "approvedInjectsList",
     "lessonsList",
     "coaList",
+    "agenticList",
     "eventsList",
     "toast",
   ].forEach((id) => {
@@ -100,6 +103,10 @@ function bindEvents() {
   dom.generateCoaButton.addEventListener("click", () => {
     syncSettings();
     generateCoas();
+  });
+  dom.agenticAdaptButton.addEventListener("click", () => {
+    syncSettings();
+    runAgenticAdaptation();
   });
   dom.eventsButton.addEventListener("click", () => {
     syncSettings();
@@ -282,6 +289,39 @@ async function reviewCoa(coa, decision) {
   }
 }
 
+async function runAgenticAdaptation() {
+  if (!appState.apiKey) {
+    showToast("API key is required.", true);
+    return;
+  }
+  const evidenceText =
+    dom.evidenceTextInput.value.trim() ||
+    "Radio acknowledgement was garbled and delayed decision handoff slowed movement.";
+  try {
+    appState.agenticAdaptation = await api("/v1/agentic/adapt", {
+      method: "POST",
+      body: JSON.stringify({
+        missionId: appState.missionId,
+        requestedBy: appState.actor,
+        studentId: "team-viper-31",
+        voiceTranscript: evidenceText,
+        ocrText: "Synthetic OR page: NOGO on leader recon sequencing; GO on security posture; evaluator note says second-order route effects were missed.",
+        instructorNotes: "Generate instructor decision support only. Keep human approval required.",
+        missionMetadata: {
+          uiSource: "operator_console",
+          trainingMode: true,
+        },
+        sourceRefs: [],
+      }),
+    });
+    renderAgenticAdaptation();
+    await refreshEvents({ quiet: true });
+    showToast("Agentic adaptation generated.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
 function renderDashboard() {
   const dashboard = appState.dashboard;
   const mission = dashboard?.missionContext?.mission;
@@ -318,6 +358,7 @@ function renderEmpty() {
   renderApprovedInjects([]);
   renderLessons([]);
   renderCoas();
+  renderAgenticAdaptation();
   renderEvents();
 }
 
@@ -548,6 +589,66 @@ function renderCoas() {
       ]),
     );
   });
+}
+
+function renderAgenticAdaptation() {
+  clear(dom.agenticList);
+  const adaptation = appState.agenticAdaptation;
+  if (!adaptation) {
+    dom.agenticList.append(empty("Run AI adaptation with current evidence text."));
+    return;
+  }
+
+  const state = adaptation.stateSnapshot || {};
+  dom.agenticList.append(
+    elem("article", { className: "rec-card" }, [
+      elem("div", { className: "card-title" }, [
+        elem("h3", { text: "Latent State" }),
+        elem("span", { className: "pill proposed", text: adaptation.model || "AI" }),
+      ]),
+      facts([
+        ["Task mastery", Number(state.taskMastery || 0).toFixed(2)],
+        ["Sensemaking", Number(state.sensemaking || 0).toFixed(2)],
+        ["Systems thinking", Number(state.systemsThinking || 0).toFixed(2)],
+        ["Fatigue", Number(state.fatigueLoad || 0).toFixed(2)],
+      ]),
+      elem("p", { className: "meta", text: state.rationale || "No rationale returned." }),
+    ]),
+  );
+
+  (adaptation.candidateActions || []).forEach((candidate) => {
+    const audit = candidate.safetyAudit || {};
+    const decision = audit.decision || "WARN";
+    const blocked = decision === "BLOCK";
+    dom.agenticList.append(
+      elem("article", { className: "rec-card" }, [
+        elem("div", { className: "card-title" }, [
+          elem("h3", { text: candidate.action }),
+          elem("span", { className: `pill ${blocked ? "blocked" : decision === "PASS" ? "approved" : "deferred"}`, text: decision }),
+        ]),
+        facts([
+          ["Target", candidate.targetDimension],
+          ["Score", Number(candidate.objectiveTerms?.objectiveScore || 0).toFixed(2)],
+          ["Safety", Number(candidate.objectiveTerms?.safetyRisk || 0).toFixed(2)],
+        ]),
+        elem("p", { text: (candidate.rationale || []).join(" ") }),
+        elem("p", { className: "meta", text: audit.explanation || "No audit explanation returned." }),
+      ]),
+    );
+  });
+
+  if (adaptation.aarCard) {
+    dom.agenticList.append(
+      elem("article", { className: "lesson-row" }, [
+        elem("div", { className: "card-title" }, [
+          elem("strong", { text: "AAR Preview" }),
+          elem("span", { className: "pill", text: "Draft" }),
+        ]),
+        elem("p", { text: (adaptation.aarCard.nextTrainingObjectives || []).join(" ") }),
+        elem("p", { className: "meta", text: "Human approval required before any scenario action." }),
+      ]),
+    );
+  }
 }
 
 function renderEvents() {

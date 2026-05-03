@@ -5,6 +5,9 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 API_KEY_ENV = "SYSTEM3_API_KEY"
+OPENAI_API_KEY_ENV = "OPENAI_API_KEY"
+OPENAI_MODEL_ENV = "OPENAI_MODEL"
+OPENAI_BASE_URL_ENV = "OPENAI_BASE_URL"
 DATABASE_URL_ENV = "DATABASE_URL"
 PGVECTOR_CONNECTION_STRING_ENV = "PGVECTOR_CONNECTION_STRING"
 REDIS_URL_ENV = "REDIS_URL"
@@ -19,6 +22,9 @@ FALSE_VALUES = {"0", "false", "no", "off"}
 @dataclass(frozen=True)
 class InfrastructureSettings:
     system3_api_key: str | None = field(default=None, repr=False)
+    openai_api_key: str | None = field(default=None, repr=False)
+    openai_model: str = "gpt-5.4-mini"
+    openai_base_url: str = "https://api.openai.com/v1"
     database_url: str | None = None
     pgvector_connection_string: str | None = None
     redis_url: str | None = None
@@ -58,6 +64,9 @@ class InfrastructureSettings:
     def redacted_summary(self) -> dict[str, str | int | bool | None]:
         return {
             "database_url": _redact_url(self.database_url),
+            "openai_configured": bool(self.openai_api_key),
+            "openai_model": self.openai_model,
+            "openai_base_url": _redact_url(self.openai_base_url),
             "pgvector_connection_string": _redact_url(self.pgvector_connection_string),
             "redis_url": _redact_url(self.redis_url),
             "falkordb_url": _redact_url(self.falkordb_url),
@@ -81,12 +90,14 @@ def load_settings(environ: dict[str, str] | None = None) -> InfrastructureSettin
     redis_url = _optional_env(env, REDIS_URL_ENV)
     falkordb_url = _optional_env(env, FALKORDB_URL_ENV)
     falkordb_browser_url = _optional_env(env, FALKORDB_BROWSER_URL_ENV)
+    openai_base_url = _optional_env(env, OPENAI_BASE_URL_ENV) or "https://api.openai.com/v1"
 
     _validate_url(DATABASE_URL_ENV, database_url, {"postgres", "postgresql"})
     _validate_url(PGVECTOR_CONNECTION_STRING_ENV, pgvector_connection_string, {"postgresql+psycopg"})
     _validate_url(REDIS_URL_ENV, redis_url, {"redis", "rediss"})
     _validate_url(FALKORDB_URL_ENV, falkordb_url, {"redis", "rediss"})
     _validate_url(FALKORDB_BROWSER_URL_ENV, falkordb_browser_url, {"http", "https"})
+    _validate_url(OPENAI_BASE_URL_ENV, openai_base_url, {"http", "https"})
     pgvector_enabled = _bool_env(
         env,
         PGVECTOR_ENABLED_ENV,
@@ -95,6 +106,9 @@ def load_settings(environ: dict[str, str] | None = None) -> InfrastructureSettin
 
     return InfrastructureSettings(
         system3_api_key=_optional_env(env, API_KEY_ENV),
+        openai_api_key=_optional_env(env, OPENAI_API_KEY_ENV),
+        openai_model=_optional_env(env, OPENAI_MODEL_ENV) or "gpt-5.4-mini",
+        openai_base_url=openai_base_url.rstrip("/"),
         database_url=database_url,
         pgvector_connection_string=pgvector_connection_string,
         redis_url=redis_url,

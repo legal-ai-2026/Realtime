@@ -123,6 +123,12 @@ class ScenarioInjectApprovalDecision(StrEnum):
     DEFER = "Defer"
 
 
+class AgenticAuditDecision(StrEnum):
+    PASS = "PASS"
+    WARN = "WARN"
+    BLOCK = "BLOCK"
+
+
 class SourceRef(System3Model):
     source_system: str = Field(min_length=1)
     object_type: str = Field(min_length=1)
@@ -413,6 +419,121 @@ class MissionDashboardResponse(System3Model):
     recommendations: list[ScenarioInjectRecommendation] = Field(default_factory=list)
     approved_injects: list[ScenarioInjectRecord] = Field(default_factory=list)
     lessons: list[LessonCaptureResponse] = Field(default_factory=list)
+
+
+ScalarValue = str | int | float | bool | None
+ParameterValue = ScalarValue | list[ScalarValue]
+
+
+class AgenticAdaptationRequest(System3Model):
+    mission_id: str
+    requested_by: str = Field(min_length=1)
+    student_id: str | None = None
+    voice_transcript: str | None = Field(default=None, max_length=20_000)
+    ocr_text: str | None = Field(default=None, max_length=20_000)
+    instructor_notes: str | None = Field(default=None, max_length=20_000)
+    mission_metadata: dict[str, ScalarValue] = Field(default_factory=dict)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def requires_evidence_text(self) -> "AgenticAdaptationRequest":
+        if not any([self.voice_transcript, self.ocr_text, self.instructor_notes]):
+            raise ValueError("voiceTranscript, ocrText, or instructorNotes is required")
+        return self
+
+
+class AgenticExtractedEvidence(System3Model):
+    mission_id: str
+    student_id: str | None = None
+    role: str | None = None
+    observed_tasks: list[str] = Field(default_factory=list)
+    observed_failures: list[str] = Field(default_factory=list)
+    observed_strengths: list[str] = Field(default_factory=list)
+    evaluator_confidence: float = Field(ge=0, le=1)
+    free_text_evidence: list[str] = Field(default_factory=list)
+    timestamps: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+
+
+class AgenticStateSnapshot(System3Model):
+    snapshot_id: str = Field(default_factory=lambda: f"agentic-state-{uuid4()}")
+    mission_id: str
+    student_id: str | None = None
+    task_mastery: float = Field(ge=0, le=1)
+    sensemaking: float = Field(ge=0, le=1)
+    critical_thinking: float = Field(ge=0, le=1)
+    systems_thinking: float = Field(ge=0, le=1)
+    fatigue_load: float = Field(ge=0, le=1)
+    overload_risk: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
+    rationale: str = Field(min_length=1)
+    evidence_refs: list[SourceRef] = Field(default_factory=list)
+
+
+class AgenticObjectiveTerms(System3Model):
+    learning_gain: float = Field(ge=0, le=1)
+    transfer_gain: float = Field(ge=0, le=1)
+    fatigue_risk: float = Field(ge=0, le=1)
+    safety_risk: float = Field(ge=0, le=1)
+    fairness_penalty: float = Field(ge=0, le=1)
+    confidence_penalty: float = Field(ge=0, le=1)
+    objective_score: float = Field(ge=-1, le=2)
+
+
+class AgenticSafetyAudit(System3Model):
+    decision: AgenticAuditDecision
+    reason_code: str | None = None
+    explanation: str = Field(min_length=1)
+    doctrine_refs: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def blocked_audits_need_reason(self) -> "AgenticSafetyAudit":
+        if self.decision == AgenticAuditDecision.BLOCK and not self.reason_code:
+            raise ValueError("blocked safety audits require reasonCode")
+        return self
+
+
+class AgenticCandidateAction(System3Model):
+    candidate_id: str = Field(default_factory=lambda: f"agentic-candidate-{uuid4()}")
+    action: str = Field(min_length=1)
+    parameters: dict[str, ParameterValue] = Field(default_factory=dict)
+    target_dimension: str = Field(min_length=1)
+    objective_terms: AgenticObjectiveTerms
+    rationale: list[str] = Field(min_length=1)
+    evidence_refs: list[SourceRef] = Field(default_factory=list)
+    safety_audit: AgenticSafetyAudit
+
+
+class AgenticAARCard(System3Model):
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    next_training_objectives: list[str] = Field(default_factory=list)
+    state_deltas: dict[str, float] = Field(default_factory=dict)
+
+
+class AgenticAgentTrace(System3Model):
+    agent_name: str
+    prompt_version: str
+    model: str
+    status: str
+    summary: str
+    response_id: str | None = None
+    validation_warnings: list[str] = Field(default_factory=list)
+
+
+class AgenticAdaptationResponse(System3Model):
+    adaptation_id: str = Field(default_factory=lambda: f"agentic-adaptation-{uuid4()}")
+    mission_id: str
+    produced_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    model: str
+    evidence: AgenticExtractedEvidence
+    state_snapshot: AgenticStateSnapshot
+    candidate_actions: list[AgenticCandidateAction] = Field(min_length=1)
+    aar_card: AgenticAARCard | None = None
+    human_action_required: bool = True
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    agent_trace: list[AgenticAgentTrace] = Field(default_factory=list)
 
 
 class MissionAssignmentRequest(System3Model):

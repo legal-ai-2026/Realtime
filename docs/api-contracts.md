@@ -32,6 +32,7 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `POST /v1/lessons-learned/capture`
 - `GET /v1/lessons/{lessonId}`
 - `GET /v1/missions/{missionId}/lessons`
+- `POST /v1/agentic/adapt`
 - `POST /v1/coa/propose`
 - `GET /v1/coa/proposals/{runId}`
 - `GET /v1/coa/proposals/{runId}/approval-events`
@@ -78,6 +79,27 @@ Approval creates a scenario inject only when all policy checks passed. Rejection
 `POST /v1/lessons-learned/capture` accepts `LessonCaptureRequest` and writes a lesson from an approved scenario inject plus an AAR note. The response includes the `LessonLearned` object and source refs back to the approved inject and evidence bundle.
 
 When `DATABASE_URL` is configured, field evidence, ingest snapshots, observations, state estimates, recommendations, approved injects, and lessons are persisted in Postgres. Without it, mission-state records remain in memory for local demos and tests.
+
+`POST /v1/agentic/adapt` accepts `AgenticAdaptationRequest` and requires `OPENAI_API_KEY` in the gateway environment:
+
+- `missionId`
+- `requestedBy`
+- `studentId`, optional
+- `voiceTranscript`, optional
+- `ocrText`, optional
+- `instructorNotes`, optional
+- `missionMetadata`, optional scalar map
+- `sourceRefs`, optional provenance refs
+
+At least one of `voiceTranscript`, `ocrText`, or `instructorNotes` must be present. The response includes model-backed:
+
+- `evidence`, extracted from the supplied transcript/OCR/notes
+- `stateSnapshot`, with task mastery, sensemaking, critical thinking, systems thinking, fatigue load, overload risk, confidence, and rationale
+- `candidateActions`, each with objective terms and a safety audit decision of `PASS`, `WARN`, or `BLOCK`
+- `aarCard`, a draft instructor-facing AAR summary
+- `agentTrace`, with agent names, prompt versions, response IDs, and model IDs
+
+This endpoint drafts adaptation options only. It does not approve scenario injects; use `POST /v1/scenario-injects/{recommendationId}/approval` for the human approval boundary.
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 

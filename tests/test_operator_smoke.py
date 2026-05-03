@@ -44,6 +44,7 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
     assert "/" in routes
     assert "/app" in routes
     assert "/assets" in routes
+    assert "/v1/agentic/adapt" in routes
     assert str(frontend_index().path).endswith("index.html")
     assert any(mission.mission_id == "mission-compound-iron" for mission in list_missions())
 

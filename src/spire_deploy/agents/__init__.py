@@ -1,3 +1,9 @@
+from .agentic import (
+    AgenticAIConfigurationError,
+    AgenticAIError,
+    AgenticMissionAdaptationEngine,
+    build_agentic_engine,
+)
 from .contracts import (
     AgentName,
     AgentResult,
@@ -29,6 +35,9 @@ from .store import (
 
 __all__ = [
     "AgentName",
+    "AgenticAIConfigurationError",
+    "AgenticAIError",
+    "AgenticMissionAdaptationEngine",
     "AgentResult",
     "AgentStatus",
     "COACriticAgent",
@@ -48,6 +57,7 @@ __all__ = [
     "PostgresPlanningRunStore",
     "RedisPlanningRunStore",
     "build_planning_run_store",
+    "build_agentic_engine",
     "InMemoryPlanningRunStore",
     "ScenarioGeneratorAgent",
 ]

@@ -5,8 +5,10 @@ from fastapi import HTTPException
 from starlette.responses import FileResponse
 
 from spire_deploy.agents import AgentName
+from spire_deploy.gateway import main as gateway_main
 from spire_deploy.gateway.auth import require_service_auth
 from spire_deploy.gateway.main import (
+    agentic_adapt,
     assign_mission,
     capture_lesson_learned,
     get_coa_approval_events,
@@ -34,6 +36,15 @@ from spire_deploy.gateway.main import (
     review_coa,
 )
 from spire_deploy.domain.models import (
+    AgenticAdaptationRequest,
+    AgenticAdaptationResponse,
+    AgenticAgentTrace,
+    AgenticAuditDecision,
+    AgenticCandidateAction,
+    AgenticExtractedEvidence,
+    AgenticObjectiveTerms,
+    AgenticSafetyAudit,
+    AgenticStateSnapshot,
     COAApprovalDecision,
     COAApprovalRequest,
     COAProposeRequest,
@@ -226,6 +237,97 @@ def test_mission_scoped_read_endpoint_returns_404_for_missing_mission() -> None:
         list_mission_observations("mission-missing")
 
     assert exc.value.status_code == 404
+
+
+def test_agentic_adapt_endpoint_uses_ai_engine_and_records_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeAgenticEngine:
+        def run(self, request: AgenticAdaptationRequest, context) -> AgenticAdaptationResponse:
+            source_ref = SourceRef(
+                source_system="system3",
+                object_type="Mission",
+                object_id=request.mission_id,
+                locator=f"synthetic://Mission/{request.mission_id}",
+            )
+            return AgenticAdaptationResponse(
+                mission_id=request.mission_id,
+                model="gpt-5.4-mini",
+                evidence=AgenticExtractedEvidence(
+                    mission_id=request.mission_id,
+                    student_id=request.student_id,
+                    role="PL",
+                    observed_tasks=["leader recon sequencing"],
+                    observed_failures=["missed second-order route effects"],
+                    observed_strengths=["maintained security posture"],
+                    evaluator_confidence=0.82,
+                    free_text_evidence=["Radio acknowledgement was garbled."],
+                    missing_fields=[],
+                    source_refs=[source_ref],
+                ),
+                state_snapshot=AgenticStateSnapshot(
+                    mission_id=request.mission_id,
+                    student_id=request.student_id,
+                    task_mastery=0.58,
+                    sensemaking=0.44,
+                    critical_thinking=0.51,
+                    systems_thinking=0.39,
+                    fatigue_load=0.72,
+                    overload_risk=0.48,
+                    confidence=0.78,
+                    rationale="Observable evidence shows systems-thinking degradation under comms friction.",
+                    evidence_refs=[source_ref],
+                ),
+                candidate_actions=[
+                    AgenticCandidateAction(
+                        action="inject_degraded_comms_and_ambiguous_civilian_report",
+                        parameters={"comms_degradation": "medium"},
+                        target_dimension="systemsThinking",
+                        objective_terms=AgenticObjectiveTerms(
+                            learning_gain=0.27,
+                            transfer_gain=0.11,
+                            fatigue_risk=0.05,
+                            safety_risk=0.03,
+                            fairness_penalty=0.0,
+                            confidence_penalty=0.04,
+                            objective_score=0.31,
+                        ),
+                        rationale=["Targets systems thinking while preserving human approval."],
+                        evidence_refs=[source_ref],
+                        safety_audit=AgenticSafetyAudit(
+                            decision=AgenticAuditDecision.PASS,
+                            reason_code=None,
+                            explanation="Passes bounded scenario adaptation policy.",
+                            doctrine_refs=["FM 7-0 changing conditions"],
+                        ),
+                    )
+                ],
+                source_refs=[source_ref],
+                agent_trace=[
+                    AgenticAgentTrace(
+                        agent_name="EvidenceIngestAgent",
+                        prompt_version="agentic-evidence-v1",
+                        model="gpt-5.4-mini",
+                        status="Succeeded",
+                        summary="Model returned strict JSON.",
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(gateway_main, "agentic_engine", FakeAgenticEngine())
+
+    response = agentic_adapt(
+        AgenticAdaptationRequest(
+            mission_id="mission-compound-iron",
+            requested_by="instructor.viper",
+            student_id="team-viper-31",
+            voice_transcript="Radio acknowledgement was garbled.",
+        )
+    )
+
+    assert response.model == "gpt-5.4-mini"
+    assert response.human_action_required is True
+    events = list_update_events(object_type="AgenticAdaptation", object_id=response.adaptation_id)
+    assert events[-1].operation == "AgenticAdaptationDrafted"
+    assert events[-1].payload["candidateActions"] == 1
 
 
 def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:

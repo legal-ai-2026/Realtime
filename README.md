@@ -12,6 +12,8 @@ pip install -e .
 python scripts/generate_synthetic.py
 pytest
 export SYSTEM3_API_KEY=local-system3-key
+export OPENAI_API_KEY=sk-...
+export OPENAI_MODEL=gpt-5.4-mini
 uvicorn spire_deploy.gateway.main:app --reload
 ```
 
@@ -46,7 +48,7 @@ For frontend integration, use [docs/frontend-integration.md](docs/frontend-integ
 
 ## Agentic Planning
 
-System 3 now has two connected local workflows.
+System 3 now has two connected local workflows plus one model-backed adaptation workflow.
 
 The mission/training-state loop keeps raw evidence, inferred state, generated options, approved scenario injects, and lessons learned separate:
 
@@ -66,6 +68,12 @@ COA proposal runs through an explicit local agent workflow:
 - `PlanningGuardAgent` validates classification ceilings, required citations, and the human approval gate.
 
 `POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, `sourceRefs`, and `agentTrace` so callers can inspect the exact records behind each output. Callers from System 1 or System 2 can pass upstream `sourceRefs` instead of full external records; System 3 carries those refs onto every generated COA and rehearsal scenario. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. Approval and update ledgers are available through `GET /v1/coa/proposals/{runId}/approval-events` and `GET /v1/update-events`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
+
+The model-backed adaptation path is enabled by `OPENAI_API_KEY`:
+
+- `POST /v1/agentic/adapt` runs five AI agents: evidence ingest, cognitive state estimator, scenario director, safety/doctrine auditor, and AAR agent.
+- The endpoint returns typed extracted evidence, latent cognitive/readiness state, up to three candidate scenario changes, safety audit decisions, an AAR preview card, and an agent trace with prompt versions and model IDs.
+- The endpoint drafts recommendations only. It does not create approved scenario injects or bypass the existing human approval path.
 
 ## Operational Posture
 

@@ -9,14 +9,19 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..agents import (
+    AgenticAIConfigurationError,
+    AgenticAIError,
     COAApprovalEvent,
     COAProposalResponse,
     MissionNotFoundError,
     PlanningOrchestrator,
     PlanningUpdateEvent,
+    build_agentic_engine,
     build_planning_run_store,
 )
 from ..domain.models import (
+    AgenticAdaptationRequest,
+    AgenticAdaptationResponse,
     COAApprovalDecision,
     COAApprovalRequest,
     COAApprovalResponse,
@@ -58,6 +63,7 @@ repository = SyntheticRepository()
 planning_orchestrator = PlanningOrchestrator(repository)
 planning_run_store = build_planning_run_store(settings)
 mission_state_store = build_mission_state_store(settings)
+agentic_engine = build_agentic_engine(settings)
 
 
 @app.get("/", include_in_schema=False)
@@ -271,6 +277,37 @@ def mission_dashboard(
         approved_injects=mission_state_store.list_scenario_inject_records(mission_id, limit=limit),
         lessons=mission_state_store.list_lessons(mission_id, limit=limit),
     )
+
+
+@app.post("/v1/agentic/adapt", response_model=AgenticAdaptationResponse, dependencies=[Depends(require_service_auth)])
+def agentic_adapt(request: AgenticAdaptationRequest) -> AgenticAdaptationResponse:
+    context = _mission_context_or_404(request.mission_id)
+    try:
+        response = agentic_engine.run(request, context)
+    except AgenticAIConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AgenticAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    blocked = sum(1 for candidate in response.candidate_actions if candidate.safety_audit.decision.value == "BLOCK")
+    planning_run_store.append_update_event(
+        PlanningUpdateEvent(
+            actor_id=request.requested_by,
+            object_type="AgenticAdaptation",
+            object_id=response.adaptation_id,
+            operation="AgenticAdaptationDrafted",
+            source_refs=response.source_refs,
+            reason="Model-backed mission adaptation draft generated for instructor review.",
+            payload={
+                "missionId": request.mission_id,
+                "model": response.model,
+                "candidateActions": len(response.candidate_actions),
+                "blockedActions": blocked,
+                "humanActionRequired": response.human_action_required,
+            },
+        )
+    )
+    return response
 
 
 @app.post("/v1/coa/propose", response_model=COAProposalResponse, dependencies=[Depends(require_service_auth)])
