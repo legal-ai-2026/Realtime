@@ -42,6 +42,7 @@ Protected endpoints:
 
 ```http
 GET  /v1/healthz/infrastructure
+GET  /v1/missions
 GET  /v1/mission-context/{missionId}
 POST /v1/mission/assignment
 POST /v1/evidence/ingest
@@ -91,6 +92,8 @@ GET /v1/mission-state/{missionId}
 ```
 
 Use `GET /v1/missions/{missionId}/dashboard` as the main route loader when possible. It returns mission context plus the latest state, observations, state history, recommendations, approved injects, and lessons in one payload.
+
+Use `GET /v1/missions` before loading the dashboard to populate the mission selector.
 
 Show:
 
@@ -650,6 +653,10 @@ export function ingestEvidence(input: FieldEvidenceInput) {
 
 export function getMissionDashboard(missionId: string) {
   return system3Fetch<MissionDashboardResponse>(`/v1/missions/${missionId}/dashboard`);
+}
+
+export function listMissions() {
+  return system3Fetch<unknown[]>("/v1/missions");
 }
 
 export function getEvidence(evidenceId: string) {

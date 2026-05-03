@@ -15,6 +15,7 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /` and `GET /app`, public operator console routes
 - `GET /v1/healthz`
 - `GET /v1/healthz/infrastructure`
+- `GET /v1/missions`
 - `GET /v1/mission-context/{missionId}`
 - `POST /v1/mission/assignment`
 - `POST /v1/evidence/ingest`
@@ -53,6 +54,7 @@ The state estimate uses observable evidence only. It does not model or claim dir
 
 Mission-state read endpoints:
 
+- `GET /v1/missions` returns the synthetic mission catalog for selectors and route discovery.
 - `GET /v1/evidence/{evidenceId}` returns the durable `FieldEvidence` record.
 - `GET /v1/evidence/{evidenceId}/ingest` returns the immutable ingest response originally produced for that evidence.
 - `GET /v1/missions/{missionId}/dashboard` returns mission context, latest state, observations, state history, recommendations, approved injects, and lessons in one frontend-ready payload.

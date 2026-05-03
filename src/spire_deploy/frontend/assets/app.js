@@ -12,6 +12,7 @@ const appState = {
   apiKey: localStorage.getItem("system3.apiKey") || "",
   missionId: localStorage.getItem("system3.missionId") || "mission-compound-iron",
   actor: localStorage.getItem("system3.actor") || "instructor.viper",
+  missions: [],
   dashboard: null,
   coaProposal: null,
   events: [],
@@ -69,7 +70,7 @@ function cacheDom() {
 
 function hydrateInputs() {
   dom.apiKeyInput.value = appState.apiKey;
-  dom.missionIdInput.value = appState.missionId;
+  renderMissionOptions();
   dom.actorInput.value = appState.actor;
   sourceTypes.forEach((value) => {
     const option = document.createElement("option");
@@ -122,6 +123,7 @@ async function refreshDashboard() {
   }
   try {
     setStatus("Loading", "Mission state loading.");
+    await loadMissions({ quiet: true });
     appState.dashboard = await api(`/v1/missions/${encodeURIComponent(appState.missionId)}/dashboard`);
     renderDashboard();
     await refreshEvents({ quiet: true });
@@ -129,6 +131,19 @@ async function refreshDashboard() {
   } catch (error) {
     setStatus("Error", error.message);
     showToast(error.message, true);
+  }
+}
+
+async function loadMissions(options = {}) {
+  const missions = await api("/v1/missions");
+  appState.missions = missions;
+  if (missions.length && !missions.some((mission) => mission.missionId === appState.missionId)) {
+    appState.missionId = missions[0].missionId;
+    localStorage.setItem("system3.missionId", appState.missionId);
+  }
+  renderMissionOptions();
+  if (!options.quiet) {
+    showToast(`${missions.length} mission${missions.length === 1 ? "" : "s"} loaded.`);
   }
 }
 
@@ -294,6 +309,7 @@ function renderDashboard() {
 }
 
 function renderEmpty() {
+  renderMissionOptions();
   renderTeam([]);
   renderPhases([]);
   renderMetrics([]);
@@ -303,6 +319,23 @@ function renderEmpty() {
   renderLessons([]);
   renderCoas();
   renderEvents();
+}
+
+function renderMissionOptions() {
+  clear(dom.missionIdInput);
+  const missions = appState.missions.length
+    ? appState.missions
+    : [{ missionId: appState.missionId, name: appState.missionId, classificationCeiling: "UNCLASSIFIED" }];
+  missions.forEach((mission) => {
+    const option = elem("option", {
+      value: mission.missionId,
+      text: `${mission.name || mission.missionId} (${mission.missionId})`,
+    });
+    if (mission.missionId === appState.missionId) {
+      option.selected = true;
+    }
+    dom.missionIdInput.append(option);
+  });
 }
 
 function renderTeam(soldiers) {

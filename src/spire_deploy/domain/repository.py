@@ -39,6 +39,9 @@ class SyntheticRepository:
         id_field = next(field for field in model_type.model_fields if field.endswith("_id") or field == "report_id")
         return {getattr(item, id_field): item for item in items}
 
+    def list_missions(self) -> list[Mission]:
+        return sorted(self.missions.values(), key=lambda mission: mission.name)
+
     def mission_context(self, mission_id: str) -> MissionContextResponse | None:
         mission = self.missions.get(mission_id)
         if mission is None:

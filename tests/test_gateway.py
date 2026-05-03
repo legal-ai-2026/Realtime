@@ -20,6 +20,7 @@ from spire_deploy.gateway.main import (
     healthz,
     ingest_field_evidence,
     infrastructure_healthz,
+    list_missions,
     list_mission_lessons,
     list_mission_observations,
     list_mission_recommendations,
@@ -92,6 +93,12 @@ def test_mission_context_returns_soldiers_patterns_and_roe() -> None:
     assert encoded["assignedSoldiers"]
     assert encoded["enemyPatterns"]
     assert encoded["roeRules"]
+
+
+def test_list_missions_returns_synthetic_mission_catalog() -> None:
+    missions = list_missions()
+
+    assert {mission.mission_id for mission in missions} >= {"mission-compound-iron"}
 
 
 def test_mission_not_found() -> None:

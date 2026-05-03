@@ -23,6 +23,7 @@ from spire_deploy.gateway.main import (
     get_lesson,
     get_scenario_inject,
     ingest_field_evidence,
+    list_missions,
     list_mission_lessons,
     list_mission_observations,
     list_mission_recommendations,
@@ -43,6 +44,7 @@ def test_operator_console_assets_and_full_gateway_workflow() -> None:
     assert "/app" in routes
     assert "/assets" in routes
     assert str(frontend_index().path).endswith("index.html")
+    assert any(mission.mission_id == "mission-compound-iron" for mission in list_missions())
 
     context = mission_context("mission-compound-iron")
     assigned_ids = [soldier.soldier_id for soldier in context.assigned_soldiers]

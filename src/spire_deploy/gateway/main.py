@@ -27,6 +27,7 @@ from ..domain.models import (
     FieldEvidenceInput,
     LessonCaptureRequest,
     LessonCaptureResponse,
+    Mission,
     MissionAssignmentRequest,
     MissionContextResponse,
     MissionDashboardResponse,
@@ -75,6 +76,11 @@ def healthz() -> dict[str, str]:
 @app.get("/v1/healthz/infrastructure", response_model=list[InfrastructureCheck], dependencies=[Depends(require_service_auth)])
 def infrastructure_healthz() -> list[InfrastructureCheck]:
     return infrastructure_health(load_settings())
+
+
+@app.get("/v1/missions", response_model=list[Mission], dependencies=[Depends(require_service_auth)])
+def list_missions() -> list[Mission]:
+    return repository.list_missions()
 
 
 @app.get("/v1/mission-context/{mission_id}", dependencies=[Depends(require_service_auth)])
