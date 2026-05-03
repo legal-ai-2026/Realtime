@@ -5,8 +5,8 @@ from fastapi import HTTPException
 
 from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
-from spire_deploy.gateway.main import assign_mission, get_coa_proposal, healthz, mission_context, propose_coas
-from spire_deploy.domain.models import COAProposeRequest, MissionAssignmentRequest
+from spire_deploy.gateway.main import assign_mission, get_coa_proposal, healthz, mission_context, propose_coas, review_coa
+from spire_deploy.domain.models import COAApprovalDecision, COAApprovalRequest, COAProposeRequest, COAState, MissionAssignmentRequest
 
 pytestmark = pytest.mark.usefixtures("service_api_key")
 
@@ -104,6 +104,26 @@ def test_coa_proposal_lookup_returns_stored_full_response() -> None:
     assert fetched.run_id == proposed.run_id
     assert len(fetched.coas) == 3
     assert len(fetched.rehearsal_scenarios) == 3
+
+
+def test_review_coa_approves_stored_planning_run_coa() -> None:
+    proposed = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator"))
+    target_coa = proposed.coas[0]
+
+    response = review_coa(
+        proposed.run_id,
+        COAApprovalRequest(
+            coa_id=target_coa.coa_id,
+            reviewed_by="system3.commander",
+            decision=COAApprovalDecision.APPROVE,
+            justification="Human approval for rehearsal execution.",
+        ),
+    )
+
+    assert response.coa.coa_id == target_coa.coa_id
+    assert response.coa.state == COAState.APPROVED
+    fetched = get_coa_proposal(proposed.run_id)
+    assert next(coa for coa in fetched.coas if coa.coa_id == target_coa.coa_id).state == COAState.APPROVED
 
 
 def test_assignment_updates_in_memory_repository() -> None:

@@ -1,5 +1,8 @@
 from .models import (
     COA,
+    COAApprovalDecision,
+    COAApprovalRequest,
+    COAApprovalResponse,
     COAProposeRequest,
     COAState,
     ClassificationMarking,
@@ -26,6 +29,9 @@ from .models import (
 
 __all__ = [
     "COA",
+    "COAApprovalDecision",
+    "COAApprovalRequest",
+    "COAApprovalResponse",
     "COAProposeRequest",
     "COAState",
     "ClassificationMarking",

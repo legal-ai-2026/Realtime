@@ -209,6 +209,26 @@ class COAProposeRequest(System3Model):
     include_rehearsal_scenarios: bool = True
 
 
+class COAApprovalDecision(StrEnum):
+    APPROVE = "Approve"
+    REJECT = "Reject"
+
+
+class COAApprovalRequest(System3Model):
+    coa_id: str
+    reviewed_by: str
+    decision: COAApprovalDecision
+    justification: str = Field(min_length=1)
+
+
+class COAApprovalResponse(System3Model):
+    run_id: str
+    coa: COA
+    reviewed_by: str
+    decision: COAApprovalDecision
+    justification: str
+
+
 class LessonsLearnedBatch(System3Model):
     batch_id: str
     mission_id: str

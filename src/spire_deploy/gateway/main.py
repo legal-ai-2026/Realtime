@@ -3,7 +3,15 @@ from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException
 
 from ..agents import COAProposalResponse, InMemoryPlanningRunStore, MissionNotFoundError, PlanningOrchestrator
-from ..domain.models import COAProposeRequest, MissionAssignmentRequest
+from ..domain.models import (
+    COAApprovalDecision,
+    COAApprovalRequest,
+    COAApprovalResponse,
+    COAProposeRequest,
+    COAState,
+    MissionAssignmentRequest,
+    ROEStatus,
+)
 from ..domain.repository import SyntheticRepository
 from .auth import require_service_auth
 
@@ -53,3 +61,33 @@ def get_coa_proposal(run_id: str) -> COAProposalResponse:
     if state is None:
         raise HTTPException(status_code=404, detail="planning run not found")
     return state.to_response(include_rehearsal_scenarios=True)
+
+
+@app.post(
+    "/v1/coa/proposals/{run_id}/approval",
+    response_model=COAApprovalResponse,
+    dependencies=[Depends(require_service_auth)],
+)
+def review_coa(run_id: str, request: COAApprovalRequest) -> COAApprovalResponse:
+    state = planning_run_store.get(run_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="planning run not found")
+
+    selected = next((coa for coa in state.coas if coa.coa_id == request.coa_id), None)
+    if selected is None:
+        raise HTTPException(status_code=404, detail="COA not found in planning run")
+    if request.decision == COAApprovalDecision.APPROVE and selected.roe_status == ROEStatus.VIOLATION:
+        raise HTTPException(status_code=400, detail="ROE violations cannot be approved")
+
+    new_state = COAState.APPROVED if request.decision == COAApprovalDecision.APPROVE else COAState.REJECTED
+    reviewed = selected.model_copy(update={"state": new_state})
+    updated_coas = [reviewed if coa.coa_id == request.coa_id else coa for coa in state.coas]
+    planning_run_store.save(state.model_copy(update={"coas": updated_coas}))
+
+    return COAApprovalResponse(
+        run_id=run_id,
+        coa=reviewed,
+        reviewed_by=request.reviewed_by,
+        decision=request.decision,
+        justification=request.justification,
+    )
