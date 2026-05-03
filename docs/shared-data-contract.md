@@ -239,6 +239,270 @@ Use Redis for:
 
 Every important decision, approval, and update must be persisted to Postgres update tables. Redis loss must not destroy the audit trail once Postgres persistence is added.
 
+## System 3 Data Changes
+
+System 3 is the COA planning and rehearsal agent service. It reads canonical mission context and produces derived planning outputs. It must not directly mutate canonical person, unit, intel, ROE, terrain, or enemy-pattern records except through explicit update events.
+
+Current implementation state:
+
+- Reads mission context from `data/synthetic/` through `SyntheticRepository`.
+- Stores planning runs in Redis when `REDIS_URL` is configured.
+- Falls back to in-memory planning-run storage when Redis is not configured.
+- Exposes infrastructure health for Postgres, Redis, and FalkorDB.
+- Does not yet persist canonical records, update ledgers, graph relationships, or embeddings to Postgres/FalkorDB/pgvector.
+
+Target shared-infra behavior:
+
+- Read canonical objects from Postgres by stable IDs.
+- Expand relationship context through FalkorDB.
+- Retrieve relevant textual context through pgvector.
+- Persist planning runs, agent outputs, approval decisions, and drift findings to Postgres append-only tables.
+- Use Redis only as a checkpoint/cache for active runs.
+
+### System 3 Read Set
+
+For `POST /v1/coa/propose`, System 3 reads:
+
+- `Mission` by `missionId`
+- linked `Unit`
+- linked `Soldier` records
+- linked `MissionPhase` records
+- linked `ROERule` records
+- linked `IntelReport` records
+- linked `EnemyPattern` records
+- linked `TerrainFeature` records
+
+The frontend sends only:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "requestedBy": "operator.id",
+  "includeRehearsalScenarios": true
+}
+```
+
+The backend resolves all operational context from shared storage.
+
+### System 3 Derived Outputs
+
+System 3 creates derived objects:
+
+- `PlanningRun`
+- `AgentOutput`
+- `COA`
+- `RehearsalScenario`
+- `COAApprovalResponse`
+- future `DriftFinding`
+
+These are derived from source records and must include provenance. They are not replacements for canonical mission or person records.
+
+### Endpoint Data Effects
+
+| Endpoint | Reads | Writes Now | Target Persistent Writes |
+| --- | --- | --- | --- |
+| `GET /v1/mission-context/{missionId}` | mission context by ID | none | none |
+| `POST /v1/mission/assignment` | mission and soldier IDs | in-memory mission assignment only | `app_update_events`, `mission_assignments`, FalkorDB `ASSIGNED_TO` edge version |
+| `POST /v1/coa/propose` | mission context, ROE, intel, patterns, terrain | Redis or memory planning run | `planning_runs`, `agent_outputs`, `coas`, `rehearsal_scenarios`, graph edges, output version rows |
+| `GET /v1/coa/proposals/{runId}` | stored planning run | none | none |
+| `POST /v1/coa/proposals/{runId}/approval` | stored planning run and COA | updates stored COA state in Redis or memory | `app_update_events`, `coas.state`, `agent_output_versions`, approval event |
+| `GET /v1/healthz/infrastructure` | env config and TCP reachability | none | none |
+
+### Planning Run Write Shape
+
+When System 3 generates COAs, it should persist a planning run:
+
+```json
+{
+  "runId": "planning-run-...",
+  "appId": "system3",
+  "missionId": "mission-compound-iron",
+  "requestedBy": "operator.id",
+  "producedAt": "2026-05-03T00:00:00Z",
+  "status": "Proposed",
+  "sourceRefs": [
+    {
+      "objectType": "Mission",
+      "objectId": "mission-compound-iron",
+      "recordVersion": 2,
+      "recordHash": "sha256:..."
+    },
+    {
+      "objectType": "ROERule",
+      "objectId": "roe-human-approval",
+      "recordVersion": 1,
+      "recordHash": "sha256:..."
+    },
+    {
+      "objectType": "IntelReport",
+      "objectId": "intel-compound-iron-001",
+      "recordVersion": 4,
+      "recordHash": "sha256:..."
+    }
+  ],
+  "outputRefs": [
+    {
+      "objectType": "COA",
+      "objectId": "coa-mission-compound-iron-1"
+    },
+    {
+      "objectType": "RehearsalScenario",
+      "objectId": "scenario-mission-compound-iron-1"
+    }
+  ],
+  "classificationMarking": "CUI"
+}
+```
+
+### Agent Step Data Effects
+
+`MissionContextAgent`:
+
+- Reads mission-linked source records.
+- Produces no domain object.
+- Emits `AgentOutput` describing the loaded context.
+- Must cite mission, unit, soldiers, intel, ROE, patterns, and terrain used.
+
+`EnemyPatternMinerAgent`:
+
+- Reads mission-linked `IntelReport` and `EnemyPattern` records.
+- Produces selected/ranked pattern references.
+- Must cite input intel reports and output pattern IDs.
+
+`ScenarioGeneratorAgent`:
+
+- Reads mission, selected enemy patterns, and ROE rules.
+- Produces `RehearsalScenario` objects.
+- Must write graph edges:
+  - `SCENARIO_CITES_PATTERN`
+  - `MISSION_USES_ROE`
+  - `AGENT_PRODUCED_OUTPUT`
+
+`COACriticAgent`:
+
+- Reads rehearsal scenarios, intel reports, and ROE rules.
+- Produces `COA` objects with `riskScore`, `roeStatus`, and citations.
+- Must write graph edges:
+  - `COA_BASED_ON_SCENARIO`
+  - `COA_CITES_ROE`
+  - `COA_CITES_INTEL`
+  - `AGENT_PRODUCED_OUTPUT`
+
+`PlanningGuardAgent`:
+
+- Reads generated COAs and scenarios.
+- Produces guardrail validation output.
+- Does not approve execution.
+- If validation fails, writes a failed `AgentOutput` and prevents valid proposal persistence.
+
+### Approval Data Effects
+
+Human approval changes a derived COA state, not source mission context.
+
+Approval request:
+
+```json
+{
+  "runId": "planning-run-...",
+  "coaId": "coa-mission-compound-iron-1",
+  "reviewedBy": "commander.id",
+  "decision": "Approve",
+  "justification": "Approved after review."
+}
+```
+
+Required update event:
+
+```json
+{
+  "updateId": "update-...",
+  "appId": "system3",
+  "actorId": "commander.id",
+  "objectType": "COA",
+  "objectId": "coa-mission-compound-iron-1",
+  "operation": "Approve",
+  "beforeHash": "sha256:...",
+  "afterHash": "sha256:...",
+  "changedFields": ["state"],
+  "sourceRefs": ["planning-run-..."],
+  "reason": "Approved after review.",
+  "occurredAt": "2026-05-03T00:00:00Z"
+}
+```
+
+Rules:
+
+- `roeStatus=Violation` cannot be approved.
+- Approval must store `reviewedBy`, `decision`, and `justification`.
+- Approval must preserve the prior COA version.
+- Approval must create a new COA/output version row.
+- If source mission, ROE, or intel records drift after approval, approval status should become `ApprovalOutdated` or `NeedsReview`, not silently remain trusted.
+
+### Assignment Data Effects
+
+System 3 currently supports assignment updates for local operation. In shared infrastructure, assignment changes must be treated as canonical mission assignment changes.
+
+Required behavior:
+
+- Verify every soldier ID exists.
+- Write an append-only update event.
+- Write a new mission assignment version.
+- Update FalkorDB `ASSIGNED_TO` / `PART_OF_MISSION` edges with version metadata.
+- Mark any existing planning runs for that mission as drift candidates.
+
+Assignment update event example:
+
+```json
+{
+  "updateId": "update-...",
+  "appId": "system3",
+  "actorId": "operator.id",
+  "objectType": "MissionAssignment",
+  "objectId": "mission-compound-iron",
+  "operation": "ReplaceAssignedSoldiers",
+  "beforeHash": "sha256:...",
+  "afterHash": "sha256:...",
+  "changedFields": ["assignedSoldierIds"],
+  "sourceRefs": [
+    "mission-compound-iron",
+    "soldier-viper-31-actual"
+  ],
+  "reason": "Assignment changed during planning",
+  "occurredAt": "2026-05-03T00:00:00Z"
+}
+```
+
+### System 3 Drift Triggers
+
+System 3 outputs should be checked for drift when any of these source records change:
+
+- mission objective
+- mission classification ceiling
+- mission phases
+- mission assignments
+- ROE rules
+- cited intel reports
+- selected enemy patterns
+- terrain features used by a scenario
+- graph relationships connecting the mission to source data
+- embeddings for cited intel/pattern/lesson text
+
+Affected outputs:
+
+- COAs
+- rehearsal scenarios
+- approval decisions
+- lessons learned extracted from the run
+- downstream deployment outcome payloads
+
+Required drift response:
+
+1. Preserve the original run.
+2. Write a `drift_findings` row.
+3. Mark affected outputs as `NeedsReview`.
+4. Generate a new planning run if updated recommendations are needed.
+5. Do not mutate the old agent output to appear current.
+
 ## Agent Output Provenance
 
 Every app producing agentic output should follow this shape:
