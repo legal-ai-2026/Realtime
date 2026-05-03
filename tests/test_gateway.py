@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi import HTTPException
+from starlette.responses import FileResponse
 
 from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
@@ -15,6 +16,7 @@ from spire_deploy.gateway.main import (
     get_latest_mission_state,
     get_lesson,
     get_scenario_inject,
+    frontend_index,
     healthz,
     ingest_field_evidence,
     infrastructure_healthz,
@@ -56,6 +58,13 @@ def service_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_healthz_is_public() -> None:
     assert healthz()["status"] == "ok"
+
+
+def test_frontend_index_serves_operator_console() -> None:
+    response = frontend_index()
+
+    assert isinstance(response, FileResponse)
+    assert str(response.path).endswith("index.html")
 
 
 def test_infrastructure_healthz_returns_safe_status(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -164,11 +173,12 @@ def test_mission_state_read_endpoints_return_persisted_loop() -> None:
 
     inject = get_scenario_inject(approval.inject_id)
     injects = list_mission_scenario_injects("mission-compound-iron")
-    assert inject.recommendation_id == recommendation.recommendation_id
+    assert inject.inject_id == approval.inject_id
+    assert inject.recommendation.recommendation_id == recommendation.recommendation_id
     assert approval.inject_id in {
         event.object_id for event in list_update_events(object_type="ScenarioInject", object_id=approval.inject_id)
     }
-    assert recommendation.recommendation_id in {item.recommendation_id for item in injects}
+    assert recommendation.recommendation_id in {item.recommendation.recommendation_id for item in injects}
 
     lesson = capture_lesson_learned(
         LessonCaptureRequest(
@@ -186,6 +196,7 @@ def test_mission_state_read_endpoints_return_persisted_loop() -> None:
     assert lesson.lesson.lesson_id in {item.lesson.lesson_id for item in lessons}
     assert dashboard.latest_state is not None
     assert dashboard.latest_state.state_estimate_id == get_latest_mission_state("mission-compound-iron").state_estimate_id
+    assert approval.inject_id in {item.inject_id for item in dashboard.approved_injects}
     assert lesson.lesson.lesson_id in {item.lesson.lesson_id for item in dashboard.lessons}
 
 

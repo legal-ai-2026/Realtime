@@ -9,7 +9,7 @@ The operational local flow is:
 3. Serve mission context through `GET /v1/mission-context/{missionId}`.
 4. Ingest field evidence through `POST /v1/evidence/ingest`, normalize observations, update mission state, and generate three scenario-inject alternatives.
 5. Keep raw evidence, inferred state, generated options, approved injects, and lessons as separate records.
-6. Hydrate frontend mission-state views through `GET /v1/missions/{missionId}/dashboard` and the mission-scoped read endpoints.
+6. Hydrate the served operator console through `GET /v1/missions/{missionId}/dashboard` and the mission-scoped read endpoints.
 7. Run the planning agent workflow through `POST /v1/coa/propose`.
 8. Produce three deterministic COA drafts, rehearsal scenarios, a `runId`, and an auditable agent trace.
 9. Store planning and mission-state records in local stores for lookup and human review.

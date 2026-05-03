@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from ..agents import (
     COAApprovalEvent,
@@ -33,6 +36,7 @@ from ..domain.models import (
     ScenarioInjectApprovalRequest,
     ScenarioInjectApprovalResponse,
     ScenarioInjectRecommendation,
+    ScenarioInjectRecord,
     ScenarioInjectState,
 )
 from ..domain.repository import SyntheticRepository
@@ -42,11 +46,25 @@ from ..logic import build_mission_state_store, capture_lesson, field_evidence_fr
 from .auth import require_service_auth
 
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
+FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+FRONTEND_ASSETS_DIR = FRONTEND_DIR / "assets"
+if FRONTEND_ASSETS_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_ASSETS_DIR), name="frontend-assets")
+
 settings = load_settings()
 repository = SyntheticRepository()
 planning_orchestrator = PlanningOrchestrator(repository)
 planning_run_store = build_planning_run_store(settings)
 mission_state_store = build_mission_state_store(settings)
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/app", include_in_schema=False)
+def frontend_index() -> FileResponse:
+    index_path = FRONTEND_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="frontend not found")
+    return FileResponse(index_path)
 
 
 @app.get("/v1/healthz")
@@ -179,11 +197,11 @@ def list_mission_recommendations(
 
 @app.get(
     "/v1/scenario-injects/{inject_id}",
-    response_model=ScenarioInjectRecommendation,
+    response_model=ScenarioInjectRecord,
     dependencies=[Depends(require_service_auth)],
 )
-def get_scenario_inject(inject_id: str) -> ScenarioInjectRecommendation:
-    inject = mission_state_store.get_approved_inject(inject_id)
+def get_scenario_inject(inject_id: str) -> ScenarioInjectRecord:
+    inject = mission_state_store.get_scenario_inject_record(inject_id)
     if inject is None:
         raise HTTPException(status_code=404, detail="scenario inject not found")
     return inject
@@ -191,15 +209,15 @@ def get_scenario_inject(inject_id: str) -> ScenarioInjectRecommendation:
 
 @app.get(
     "/v1/missions/{mission_id}/scenario-injects",
-    response_model=list[ScenarioInjectRecommendation],
+    response_model=list[ScenarioInjectRecord],
     dependencies=[Depends(require_service_auth)],
 )
 def list_mission_scenario_injects(
     mission_id: str,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
-) -> list[ScenarioInjectRecommendation]:
+) -> list[ScenarioInjectRecord]:
     _mission_context_or_404(mission_id)
-    return mission_state_store.list_scenario_injects(mission_id, limit=limit)
+    return mission_state_store.list_scenario_inject_records(mission_id, limit=limit)
 
 
 @app.get(
@@ -243,7 +261,7 @@ def mission_dashboard(
         observations=mission_state_store.list_observations(mission_id, limit=limit),
         state_history=mission_state_store.list_state_estimates(mission_id, limit=limit),
         recommendations=mission_state_store.list_recommendations(mission_id, limit=limit),
-        approved_injects=mission_state_store.list_scenario_injects(mission_id, limit=limit),
+        approved_injects=mission_state_store.list_scenario_inject_records(mission_id, limit=limit),
         lessons=mission_state_store.list_lessons(mission_id, limit=limit),
     )
 

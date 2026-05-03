@@ -24,6 +24,13 @@ dev = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+spire_deploy = [
+  "frontend/index.html",
+  "frontend/assets/*.css",
+  "frontend/assets/*.js",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

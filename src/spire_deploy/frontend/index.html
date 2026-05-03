@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>System 3 Mission Console</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand-block">
+        <span class="eyebrow">System 3</span>
+        <h1>Mission Console</h1>
+      </div>
+      <form class="connection-bar" id="connectionForm">
+        <label>
+          API key
+          <input id="apiKeyInput" type="password" autocomplete="off" placeholder="SYSTEM3_API_KEY" />
+        </label>
+        <label>
+          Mission
+          <input id="missionIdInput" type="text" value="mission-compound-iron" />
+        </label>
+        <label>
+          Actor
+          <input id="actorInput" type="text" value="instructor.viper" />
+        </label>
+        <button type="submit">Load</button>
+      </form>
+    </header>
+
+    <main class="shell">
+      <section class="status-strip" aria-live="polite">
+        <div>
+          <span class="label">Connection</span>
+          <strong id="connectionStatus">Not loaded</strong>
+        </div>
+        <div>
+          <span class="label">Mission state</span>
+          <strong id="stateStatus">No state</strong>
+        </div>
+        <div>
+          <span class="label">Pending options</span>
+          <strong id="pendingCount">0</strong>
+        </div>
+        <div>
+          <span class="label">Approved injects</span>
+          <strong id="injectCount">0</strong>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <section class="main-column">
+          <section class="panel mission-panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">Mission</span>
+                <h2 id="missionTitle">Select a mission</h2>
+              </div>
+              <span class="marking" id="missionMarking">UNCLASSIFIED</span>
+            </div>
+            <p id="missionObjective" class="mission-copy">Load mission context to begin.</p>
+            <div class="mission-layout">
+              <div>
+                <h3>Assigned Team</h3>
+                <div id="teamList" class="team-list"></div>
+              </div>
+              <div>
+                <h3>Phase Line</h3>
+                <div id="phaseLine" class="phase-line"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel state-panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">State Estimate</span>
+                <h2>Observable Proxy Metrics</h2>
+              </div>
+              <span id="stateTime" class="muted">No estimate</span>
+            </div>
+            <div id="metricsGrid" class="metrics-grid"></div>
+          </section>
+
+          <section class="panel evidence-panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">Evidence</span>
+                <h2>Ingest Field Update</h2>
+              </div>
+            </div>
+            <form id="evidenceForm" class="evidence-form">
+              <div class="form-row">
+                <label>
+                  Source
+                  <select id="sourceTypeInput"></select>
+                </label>
+                <label>
+                  Marking
+                  <select id="classificationInput">
+                    <option value="UNCLASSIFIED">UNCLASSIFIED</option>
+                    <option value="CUI">CUI</option>
+                    <option value="FOUO">FOUO</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Evidence text
+                <textarea id="evidenceTextInput" rows="4">Radio acknowledgement was garbled and delayed decision handoff slowed movement.</textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit">Ingest</button>
+                <button id="refreshButton" type="button" class="secondary">Refresh</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel observations-panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">Observations</span>
+                <h2>Normalized Evidence</h2>
+              </div>
+            </div>
+            <div id="observationsList" class="table-list"></div>
+          </section>
+        </section>
+
+        <section class="side-column">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">Options</span>
+                <h2>Scenario Injects</h2>
+              </div>
+            </div>
+            <div id="recommendationsList" class="stack"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">Approved</span>
+                <h2>Injects And Lessons</h2>
+              </div>
+            </div>
+            <div id="approvedInjectsList" class="stack"></div>
+            <div id="lessonsList" class="lesson-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">COA</span>
+                <h2>Planning Review</h2>
+              </div>
+              <button id="generateCoaButton" type="button" class="secondary">Generate</button>
+            </div>
+            <div id="coaList" class="stack"></div>
+          </section>
+
+          <section class="panel audit-panel">
+            <div class="panel-header">
+              <div>
+                <span class="section-label">Audit</span>
+                <h2>Update Ledger</h2>
+              </div>
+              <button id="eventsButton" type="button" class="secondary">Reload</button>
+            </div>
+            <div id="eventsList" class="events-list"></div>
+          </section>
+        </section>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>

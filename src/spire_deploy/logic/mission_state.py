@@ -25,6 +25,7 @@ from ..domain.models import (
     RecommendationKind,
     ScenarioFamily,
     ScenarioInjectRecommendation,
+    ScenarioInjectRecord,
     ScenarioInjectState,
     SourceRef,
     StateDimension,
@@ -78,6 +79,12 @@ class MissionStateStore:
         raise NotImplementedError
 
     def list_scenario_injects(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        raise NotImplementedError
+
+    def get_scenario_inject_record(self, inject_id: str) -> ScenarioInjectRecord | None:
+        raise NotImplementedError
+
+    def list_scenario_inject_records(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecord]:
         raise NotImplementedError
 
     def store_lesson(self, response: LessonCaptureResponse) -> LessonCaptureResponse:
@@ -203,6 +210,23 @@ class MissionStateMemoryStore(MissionStateStore):
         ids = self._approved_injects_by_mission.get(mission_id, [])
         return [
             self._approved_injects[inject_id].model_copy(deep=True)
+            for inject_id in ids[-_normalize_limit(limit) :]
+            if inject_id in self._approved_injects
+        ]
+
+    def get_scenario_inject_record(self, inject_id: str) -> ScenarioInjectRecord | None:
+        recommendation = self._approved_injects.get(inject_id)
+        if recommendation is None:
+            return None
+        return ScenarioInjectRecord(inject_id=inject_id, recommendation=recommendation.model_copy(deep=True))
+
+    def list_scenario_inject_records(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecord]:
+        ids = self._approved_injects_by_mission.get(mission_id, [])
+        return [
+            ScenarioInjectRecord(
+                inject_id=inject_id,
+                recommendation=self._approved_injects[inject_id].model_copy(deep=True),
+            )
             for inject_id in ids[-_normalize_limit(limit) :]
             if inject_id in self._approved_injects
         ]
@@ -467,6 +491,36 @@ class PostgresMissionStateStore(MissionStateStore):
             "SELECT payload FROM scenario_injects WHERE mission_id = %s ORDER BY inject_id ASC LIMIT %s",
             (mission_id, _normalize_limit(limit)),
         )
+
+    def get_scenario_inject_record(self, inject_id: str) -> ScenarioInjectRecord | None:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT inject_id, payload FROM scenario_injects WHERE inject_id = %s", (inject_id,))
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        return ScenarioInjectRecord(
+            inject_id=row[0],
+            recommendation=_validate_json_payload(ScenarioInjectRecommendation, row[1]),
+        )
+
+    def list_scenario_inject_records(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecord]:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT inject_id, payload FROM scenario_injects WHERE mission_id = %s ORDER BY inject_id ASC LIMIT %s",
+                (mission_id, _normalize_limit(limit)),
+            )
+            rows = cursor.fetchall()
+        return [
+            ScenarioInjectRecord(
+                inject_id=row[0],
+                recommendation=_validate_json_payload(ScenarioInjectRecommendation, row[1]),
+            )
+            for row in rows
+        ]
 
     def store_lesson(self, response: LessonCaptureResponse) -> LessonCaptureResponse:
         self._ensure_schema()

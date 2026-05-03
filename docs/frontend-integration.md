@@ -18,6 +18,12 @@ Default local URL:
 http://127.0.0.1:8000
 ```
 
+Served operator console:
+
+```text
+http://127.0.0.1:8000/app
+```
+
 Required header for operational endpoints:
 
 ```http
@@ -28,6 +34,8 @@ Public endpoint:
 
 ```http
 GET /v1/healthz
+GET /
+GET /app
 ```
 
 Protected endpoints:
@@ -278,7 +286,17 @@ GET /v1/scenario-injects/{injectId}
 GET /v1/missions/{missionId}/scenario-injects?limit=100
 ```
 
-The backend currently returns the approved `ScenarioInjectRecommendation` payload for an inject. Treat `injectId` as the durable execution/approval object ID and `recommendationId` as the draft option that produced it.
+Treat `injectId` as the durable execution/approval object ID and `recommendationId` as the draft option that produced it. The approved-inject read endpoints return `ScenarioInjectRecord`:
+
+```json
+{
+  "injectId": "inject-...",
+  "recommendation": {
+    "recommendationId": "scenario-rec-...",
+    "state": "Approved"
+  }
+}
+```
 
 ### Lesson Capture
 
@@ -560,6 +578,11 @@ export interface ScenarioInjectApprovalResponse {
   justification: string;
 }
 
+export interface ScenarioInjectRecord {
+  injectId: string;
+  recommendation: ScenarioInjectRecommendation;
+}
+
 export interface LessonLearned {
   lessonId: string;
   missionId: string;
@@ -582,7 +605,7 @@ export interface MissionDashboardResponse {
   observations: Observation[];
   stateHistory: MissionStateEstimate[];
   recommendations: ScenarioInjectRecommendation[];
-  approvedInjects: ScenarioInjectRecommendation[];
+  approvedInjects: ScenarioInjectRecord[];
   lessons: LessonCaptureResponse[];
 }
 ```
@@ -656,7 +679,11 @@ export function approveScenarioInject(input: ScenarioInjectApprovalRequest) {
 }
 
 export function getScenarioInject(injectId: string) {
-  return system3Fetch<ScenarioInjectRecommendation>(`/v1/scenario-injects/${injectId}`);
+  return system3Fetch<ScenarioInjectRecord>(`/v1/scenario-injects/${injectId}`);
+}
+
+export function listMissionScenarioInjects(missionId: string) {
+  return system3Fetch<ScenarioInjectRecord[]>(`/v1/missions/${missionId}/scenario-injects`);
 }
 
 export function listMissionLessons(missionId: string) {

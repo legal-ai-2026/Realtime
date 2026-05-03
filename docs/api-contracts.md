@@ -12,6 +12,7 @@ Production mTLS and identity policy are documented targets, not local simulation
 
 ## Gateway
 
+- `GET /` and `GET /app`, public operator console routes
 - `GET /v1/healthz`
 - `GET /v1/healthz/infrastructure`
 - `GET /v1/mission-context/{missionId}`
@@ -58,8 +59,8 @@ Mission-state read endpoints:
 - `GET /v1/missions/{missionId}/observations?limit=100` returns normalized observations.
 - `GET /v1/missions/{missionId}/state-estimates?limit=100` returns state-estimate history.
 - `GET /v1/missions/{missionId}/recommendations?limit=100` returns current recommendation state.
-- `GET /v1/scenario-injects/{injectId}` returns an approved scenario-inject payload.
-- `GET /v1/missions/{missionId}/scenario-injects?limit=100` returns approved scenario injects for a mission.
+- `GET /v1/scenario-injects/{injectId}` returns an approved scenario-inject record with `injectId` and its approved recommendation payload.
+- `GET /v1/missions/{missionId}/scenario-injects?limit=100` returns approved scenario-inject records for a mission.
 - `GET /v1/lessons/{lessonId}` returns one captured lesson response.
 - `GET /v1/missions/{missionId}/lessons?limit=100` returns mission lessons.
 

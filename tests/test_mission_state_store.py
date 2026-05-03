@@ -51,6 +51,8 @@ def test_memory_mission_state_store_round_trips_evidence_state_inject_and_lesson
     assert recommendations[0].state == ScenarioInjectState.APPROVED
     assert store.get_approved_inject("inject-test") == approved
     assert store.list_scenario_injects(response.mission_id) == [approved]
+    assert store.get_scenario_inject_record("inject-test").recommendation == approved
+    assert store.list_scenario_inject_records(response.mission_id)[0].inject_id == "inject-test"
     assert store.get_lesson(lesson.lesson.lesson_id) == lesson
     assert store.list_lessons(response.mission_id) == [lesson]
 
@@ -87,6 +89,8 @@ def test_postgres_mission_state_store_persists_closed_loop_payloads() -> None:
     }
     assert store.get_approved_inject("inject-test") == approved
     assert store.list_scenario_injects(response.mission_id) == [approved]
+    assert store.get_scenario_inject_record("inject-test").recommendation == approved
+    assert store.list_scenario_inject_records(response.mission_id)[0].inject_id == "inject-test"
     assert store.get_lesson(lesson.lesson.lesson_id) == lesson
     assert any("create table if not exists field_evidence" in statement for statement in connection.statements)
 
@@ -144,7 +148,7 @@ class FakeMissionStatePostgresConnection:
 class FakeMissionStatePostgresCursor:
     def __init__(self, connection: FakeMissionStatePostgresConnection) -> None:
         self.connection = connection
-        self.rows: list[tuple[str]] = []
+        self.rows: list[tuple] = []
 
     def execute(self, sql: str, params: tuple | None = None) -> None:
         normalized = " ".join(sql.lower().split())
@@ -267,6 +271,17 @@ class FakeMissionStatePostgresCursor:
             ]
             rows = sorted(rows, key=lambda row: row["produced_at"])
             self.rows = [(row["payload"],) for row in rows[:limit]]
+        elif normalized.startswith("select inject_id, payload from scenario_injects where inject_id"):
+            row = self.connection.injects.get(params[0])
+            self.rows = [] if row is None else [(params[0], row["payload"])]
+        elif normalized.startswith("select inject_id, payload from scenario_injects where mission_id"):
+            limit = params[-1]
+            rows = [
+                (inject_id, row["payload"])
+                for inject_id, row in self.connection.injects.items()
+                if row["mission_id"] == params[0]
+            ]
+            self.rows = rows[:limit]
         elif normalized.startswith("select payload from scenario_injects where inject_id"):
             payload = self.connection.injects.get(params[0], {}).get("payload")
             self.rows = [] if payload is None else [(payload,)]
@@ -292,8 +307,8 @@ class FakeMissionStatePostgresCursor:
         else:
             raise AssertionError(f"unexpected SQL: {sql}")
 
-    def fetchone(self) -> tuple[str] | None:
+    def fetchone(self) -> tuple | None:
         return self.rows[0] if self.rows else None
 
-    def fetchall(self) -> list[tuple[str]]:
+    def fetchall(self) -> list[tuple]:
         return self.rows

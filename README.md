@@ -15,6 +15,12 @@ export SYSTEM3_API_KEY=local-system3-key
 uvicorn spire_deploy.gateway.main:app --reload
 ```
 
+The operator console is served by the gateway:
+
+```text
+http://127.0.0.1:8000/app
+```
+
 The gateway requires `X-API-Key` to match the `SYSTEM3_API_KEY` environment variable:
 
 ```bash

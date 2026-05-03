@@ -239,6 +239,11 @@ class ScenarioInjectApprovalResponse(System3Model):
     justification: str
 
 
+class ScenarioInjectRecord(System3Model):
+    inject_id: str
+    recommendation: ScenarioInjectRecommendation
+
+
 class LessonCaptureRequest(System3Model):
     mission_id: str
     approved_inject_id: str
@@ -400,7 +405,7 @@ class MissionDashboardResponse(System3Model):
     observations: list[Observation] = Field(default_factory=list)
     state_history: list[MissionStateEstimate] = Field(default_factory=list)
     recommendations: list[ScenarioInjectRecommendation] = Field(default_factory=list)
-    approved_injects: list[ScenarioInjectRecommendation] = Field(default_factory=list)
+    approved_injects: list[ScenarioInjectRecord] = Field(default_factory=list)
     lessons: list[LessonCaptureResponse] = Field(default_factory=list)
 
 
