@@ -460,6 +460,9 @@ Current implementation state:
 - Stores planning runs in Redis when `REDIS_URL` is configured.
 - Falls back to in-memory planning-run storage when Redis is not configured.
 - Exposes infrastructure health for Postgres, Redis, and FalkorDB.
+- Accepts upstream `sourceRefs` in `POST /v1/coa/propose` and carries them
+  into generated COAs, rehearsal scenarios, proposal responses, and agent
+  trace entries.
 - Does not yet persist canonical records, update ledgers, graph relationships, or embeddings to Postgres/FalkorDB/pgvector.
 
 Target shared-infra behavior:
@@ -492,7 +495,24 @@ COA proposal request:
 {
   "missionId": "mission-compound-iron",
   "requestedBy": "operator.id",
-  "includeRehearsalScenarios": true
+  "includeRehearsalScenarios": true,
+  "sourceRefs": [
+    {
+      "sourceSystem": "system1",
+      "objectType": "Recommendation",
+      "objectId": "rec-1",
+      "locator": "postgres://ranger_runs/run-1#record.recommendations[0]",
+      "role": "upstream_recommendation"
+    },
+    {
+      "sourceSystem": "system2",
+      "objectType": "AgentRun",
+      "objectId": "system2-run-1",
+      "locator": "postgres://system2_agent_runs/system2-run-1#recommendation",
+      "role": "roster_recommendation",
+      "sourceHash": "sha256:..."
+    }
+  ]
 }
 ```
 
@@ -540,7 +560,16 @@ COA proposal response:
       "riskScore": 0.37,
       "roeStatus": "NeedsReview",
       "state": "Proposed",
-      "classificationMarking": "CUI"
+      "classificationMarking": "CUI",
+      "sourceRefs": [
+        {
+          "sourceSystem": "system3",
+          "objectType": "Mission",
+          "objectId": "mission-compound-iron",
+          "locator": "synthetic://system3/Mission/mission-compound-iron",
+          "role": "coa_mission"
+        }
+      ]
     }
   ],
   "rehearsalScenarios": [
@@ -553,7 +582,25 @@ COA proposal response:
       "keyDecisionMoments": ["...", "...", "..."],
       "citedPatternIds": ["pattern-obstruction-belt"],
       "citedRoeRuleIds": ["roe-positive-id", "roe-human-approval"],
-      "classificationMarking": "CUI"
+      "classificationMarking": "CUI",
+      "sourceRefs": [
+        {
+          "sourceSystem": "system3",
+          "objectType": "EnemyPattern",
+          "objectId": "pattern-obstruction-belt",
+          "locator": "synthetic://system3/EnemyPattern/pattern-obstruction-belt",
+          "role": "selected_enemy_pattern"
+        }
+      ]
+    }
+  ],
+  "sourceRefs": [
+    {
+      "sourceSystem": "system1",
+      "objectType": "Recommendation",
+      "objectId": "rec-1",
+      "locator": "postgres://ranger_runs/run-1#record.recommendations[0]",
+      "role": "upstream_recommendation"
     }
   ],
   "agentTrace": [
@@ -566,6 +613,15 @@ COA proposal response:
         {
           "sourceType": "Mission",
           "sourceId": "mission-compound-iron"
+        }
+      ],
+      "sourceRefs": [
+        {
+          "sourceSystem": "system3",
+          "objectType": "Mission",
+          "objectId": "mission-compound-iron",
+          "locator": "synthetic://system3/Mission/mission-compound-iron",
+          "role": "mission_context"
         }
       ],
       "warnings": [],
@@ -623,6 +679,7 @@ Every `agentTrace` entry currently contains:
 - `summary`
 - `inputRefs`
 - `outputRefs`
+- `sourceRefs`
 - `warnings`
 - `metrics`
 
@@ -645,6 +702,10 @@ Current trace references use:
 ```
 
 Important implementation detail: current `agentTrace` IDs are object-level references only. When moving to shared Postgres persistence, each trace reference must be enriched with `recordVersion`, `recordHash`, and optionally `fieldPath`.
+The implemented `sourceRefs` field already carries `locator`, optional
+`recordVersion`, `recordHash`, `sourceHash`, and `fieldPath`; local synthetic
+records currently use `synthetic://system3/...` locators until durable
+Postgres persistence is added.
 
 ### System 3 Redis Keys
 

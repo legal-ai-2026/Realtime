@@ -20,12 +20,46 @@ Production mTLS and identity policy are documented targets, not local simulation
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 
+- request fields:
+  - `missionId`
+  - `requestedBy`
+  - `includeRehearsalScenarios`
+  - `sourceRefs`, optional upstream System 1/System 2 provenance records
 - `runId`
 - `missionId`
 - `producedAt`
 - `coas`
 - `rehearsalScenarios`, empty when `includeRehearsalScenarios` is false
+- `sourceRefs`, aggregated from local mission context and any upstream refs
 - `agentTrace`, with one result per planning agent, including guardrail warnings and metrics
+
+Each COA and rehearsal scenario includes `sourceRefs`. When another project
+influences the run, callers should pass refs instead of full external records:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "requestedBy": "operator.id",
+  "includeRehearsalScenarios": true,
+  "sourceRefs": [
+    {
+      "sourceSystem": "system1",
+      "objectType": "Recommendation",
+      "objectId": "rec-1",
+      "locator": "postgres://ranger_runs/run-1#record.recommendations[0]",
+      "role": "upstream_recommendation"
+    },
+    {
+      "sourceSystem": "system2",
+      "objectType": "AgentRun",
+      "objectId": "system2-run-1",
+      "locator": "postgres://system2_agent_runs/system2-run-1#recommendation",
+      "role": "roster_recommendation",
+      "sourceHash": "sha256:..."
+    }
+  ]
+}
+```
 
 `GET /v1/coa/proposals/{runId}` returns the stored full `COAProposalResponse`.
 

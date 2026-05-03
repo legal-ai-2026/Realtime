@@ -47,7 +47,7 @@ COA proposal runs through an explicit local agent workflow:
 - `COACriticAgent` scores COAs and assigns ROE status.
 - `PlanningGuardAgent` validates classification ceilings, required citations, and the human approval gate.
 
-`POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, and `agentTrace` so callers can inspect the evidence and outputs for each step. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
+`POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, `sourceRefs`, and `agentTrace` so callers can inspect the exact records behind each output. Callers from System 1 or System 2 can pass upstream `sourceRefs` instead of full external records; System 3 carries those refs onto every generated COA and rehearsal scenario. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
 
 ## Operational Posture
 
