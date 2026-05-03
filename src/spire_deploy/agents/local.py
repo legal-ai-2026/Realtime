@@ -236,6 +236,11 @@ class PlanningGuardAgent:
         for coa in state.coas:
             if _exceeds_ceiling(coa.classification_marking, ceiling):
                 failures.append(f"{coa.coa_id} exceeds mission classification ceiling {ceiling.value}")
+            if not coa.source_refs:
+                failures.append(f"{coa.coa_id} is missing source references")
+            for ref in state.external_source_refs:
+                if ref not in coa.source_refs:
+                    failures.append(f"{coa.coa_id} is missing upstream source reference {ref.object_id}")
             if coa.state == COAState.APPROVED:
                 failures.append(f"{coa.coa_id} is approved before the required human approval gate")
             if not mission_roe_ids.issubset(coa.cited_roe_rule_ids):
@@ -246,6 +251,11 @@ class PlanningGuardAgent:
         for scenario in state.rehearsal_scenarios:
             if _exceeds_ceiling(scenario.classification_marking, ceiling):
                 failures.append(f"{scenario.scenario_id} exceeds mission classification ceiling {ceiling.value}")
+            if not scenario.source_refs:
+                failures.append(f"{scenario.scenario_id} is missing source references")
+            for ref in state.external_source_refs:
+                if ref not in scenario.source_refs:
+                    failures.append(f"{scenario.scenario_id} is missing upstream source reference {ref.object_id}")
             if not scenario.cited_pattern_ids:
                 failures.append(f"{scenario.scenario_id} is missing enemy pattern citations")
             if not mission_roe_ids.issubset(scenario.cited_roe_rule_ids):

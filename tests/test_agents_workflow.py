@@ -92,3 +92,30 @@ def test_planning_guard_blocks_classification_ceiling_overrun() -> None:
 
     with pytest.raises(PlanningGuardrailError, match="classification ceiling"):
         PlanningGuardAgent().run(state)
+
+
+def test_planning_guard_blocks_outputs_without_source_refs() -> None:
+    context = SyntheticRepository().mission_context("mission-compound-iron")
+    assert context is not None
+    state = PlanningState(
+        mission_id="mission-compound-iron",
+        requested_by="system3.operator",
+        context=context,
+        coas=[
+            COA(
+                coa_id="coa-test-without-source-refs",
+                mission_id="mission-compound-iron",
+                title="Missing Source Refs",
+                insertion_option=InsertionOption.GROUND_CONVOY,
+                summary="requires approval before effects escalation",
+                key_decision_moments=["one", "two", "three"],
+                cited_roe_rule_ids=context.mission.roe_rule_ids,
+                cited_intel_report_ids=context.mission.intel_report_ids,
+                risk_score=0.5,
+                roe_status=ROEStatus.NEEDS_REVIEW,
+            )
+        ],
+    )
+
+    with pytest.raises(PlanningGuardrailError, match="source references"):
+        PlanningGuardAgent().run(state)
