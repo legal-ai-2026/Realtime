@@ -8,6 +8,176 @@ This contract is for the three applications that share the graph-stack infrastru
 
 The frontend should pass stable object IDs, not full object payloads. Backend services resolve IDs through the shared data layer and return outputs with explicit provenance.
 
+## Cross-Application Contract Map
+
+This file is System 3's local copy of the shared data contract. Systems 1, 2,
+and 3 may deploy separately, but they must share stable IDs, append-only
+updates, and provenance locators so the frontend can pass IDs only.
+
+| System | Responsibility | Owns | Must not own |
+| --- | --- | --- | --- |
+| System 1 | Ranger adversarial training agent | instructor ingest runs, observations, policy-checked scenario recommendations, recommendation decisions, recommendation outbox events | roster/person authority, System 2 trajectory profiles, System 3 lessons or COAs |
+| System 2 | roster recommendation and career forecast service | scoring runs, roster recommendations, second-choice rosters, fairness audits, approvals, context chunks, accepted graph facts | soldier-of-record data, System 1 observations, System 3 deployment outcomes or final COA decisions |
+| System 3 | combat deployment intelligence and COA planning service | planning runs, agent outputs, COAs, rehearsal scenarios, COA approval responses, drift findings | canonical people, units, source mission context, training observations, roster authority |
+
+### System 1 Integration Surface
+
+System 1's public API root is `/v1`. Other apps should treat these as the
+durable integration handles:
+
+| Handle | Meaning |
+| --- | --- |
+| `run_id` | System 1 ingest and processing run |
+| `observation_id` | derived training/adversarial observation |
+| `recommendation_id` | proposed scenario modification |
+| `event_id` | audit or outbox event |
+
+System 1 writes:
+
+- Postgres `ranger_runs` for current run materialized state.
+- Postgres `ranger_audit_events` for immutable lifecycle and decision events.
+- Postgres `ranger_outbox_events` for approved/rejected recommendation events.
+- Postgres `ranger_vector_documents` when its pgvector adapter is called.
+- FalkorDB graph `ranger` for `Mission`, `Platoon`, `Soldier`, `Task`,
+  `Observation`, and approved `Recommendation` nodes.
+- Redis keys such as `ranger:run-lease:{run_id}` for short-lived leases.
+
+Important System 1 routes for System 3 and the frontend:
+
+| Route | Use |
+| --- | --- |
+| `POST /v1/ingest` | create a System 1 processing run |
+| `GET /v1/runs/{run_id}` | fetch observations, recommendations, errors, and KG summary |
+| `GET /v1/runs/{run_id}/audit` | fetch immutable lifecycle and instructor decision events |
+| `POST /v1/recommendations/{recommendation_id}/decision` | approve or reject a recommendation |
+| `GET /v1/outbox` | poll pending recommendation decision events |
+| `POST /v1/outbox/{event_id}/published` | mark a consumed event as published |
+
+System 3 may consume System 1 recommendations only after the recommendation is
+`approved` or `rejected`. A `pending` recommendation is not approved training
+intent, and a `blocked` recommendation is safety/policy context only.
+
+### System 2 Integration Surface
+
+System 2's public API root is `/v1`. Other apps should treat these as the
+durable integration handles:
+
+| Handle | Meaning |
+| --- | --- |
+| `run_id` | System 2 scoring or agentic recommendation run |
+| `recommendation_id` | roster recommendation tied to a run |
+| `assignment_id` | downstream assignment handle when one exists |
+| `chunk_id` | retrievable policy/SOP/context chunk |
+| `fact_id` | graph fact identifier, usually derived from subject, predicate, object, and source event |
+
+System 2 writes:
+
+- Postgres `system2_agent_runs` for agent run payloads and approval state.
+- Postgres `system2_audit_log` for hash-chained audit records.
+- Postgres `system2_context_chunks` with pgvector embeddings when supplied by
+  an external embedder.
+- Shared append-only `entity_update_events` for approvals, context ingest,
+  graph ingest, and control changes as that contract is implemented.
+- FalkorDB graph `system2` for accepted relationship facts.
+- Redis keys such as `system2:agent-run:{run_id}:status` and
+  `system2:agent-run:{run_id}:lock`.
+
+Important System 2 routes for System 3 and the frontend:
+
+| Route | Use |
+| --- | --- |
+| `POST /v1/score` | direct roster scoring; writes audit only |
+| `POST /v1/agent-runs` | create an agentic recommendation workflow |
+| `GET /v1/agent-runs/{run_id}` | fetch run, steps, recommendation, and approval |
+| `POST /v1/agent-runs/{run_id}/approval` | record human approve/reject decision |
+| `POST /v1/context/chunks` | ingest retrievable context chunks |
+| `POST /v1/graph/facts` | ingest derived relationship facts |
+
+System 3 may consume System 2 roster recommendations only after the agent run
+has reached a terminal approved/completed state. `second_choice_roster`,
+`fairness_audit`, `model_disagreement`, and source refs should be preserved as
+planning context, not rewritten as System 3 facts.
+
+### ID And Field Casing
+
+The ID values are shared even when API field casing differs. Systems 1 and 2
+mostly expose snake_case fields such as `mission_id`, `soldier_id`, and
+`run_id`. System 3 exposes camelCase JSON aliases such as `missionId`,
+`soldierIds`, `runId`, and `coaId`. These are representation differences only;
+the underlying ID strings must match across apps.
+
+The frontend should send IDs such as:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "personId": "soldier-viper-31-actual",
+  "runId": "planning-run-..."
+}
+```
+
+Backends resolve the details from Postgres, FalkorDB, and pgvector.
+
+### Cross-System Provenance Locators
+
+Every generated output should cite retrievable locators. Use these forms when
+records come from another application:
+
+```text
+postgres://ranger_runs/{run_id}#record.observations
+postgres://ranger_audit_events/{event_id}
+postgres://ranger_outbox_events/{event_id}
+falkor://ranger/Observation/{observation_id}
+falkor://ranger/Recommendation/{recommendation_id}
+pgvector://observations/{document_id}
+
+postgres://system2_agent_runs/{run_id}#recommendation
+postgres://system2_audit_log/{event_id}
+postgres://system2_context_chunks/{chunk_id}
+falkor://system2/GraphFact/{fact_id}
+
+postgres://planning_runs/{run_id}
+postgres://agent_outputs/{output_id}
+postgres://coas/{coa_id}
+postgres://rehearsal_scenarios/{scenario_id}
+```
+
+If a source record has version or hash fields, include them in the agent output
+alongside the locator. If the source only has an event hash or content hash,
+carry that hash forward as the version reference until a first-class version
+row exists.
+
+### What System 3 Should Cite From Other Apps
+
+| Source | When System 3 uses it | Required source refs |
+| --- | --- | --- |
+| System 1 observation | COA/scenario is influenced by recent training or adversarial observations | `ranger_runs` run ref, `Observation` graph ref, source `observation_id`, and any related `Task`/`task_code` |
+| System 1 recommendation | COA/scenario is influenced by an instructor-approved or rejected scenario recommendation | `recommendation_id`, `ranger_runs` run ref, `ranger_audit_events` decision event, `ranger_outbox_events` event if consumed through outbox |
+| System 2 roster recommendation | COA assumes a specific recommended team or second-choice team | `system2_agent_runs` run ref, selected `soldier_id`s, `slot_id`s, `recommendation_id` when present, and source hashes for candidate/role projections |
+| System 2 fairness or disagreement signal | COA risk, readiness, or confidence is influenced by model disagreement or fairness audit | `system2_agent_runs` run ref, audit event hash/ref, fairness hash when available |
+| System 2 context chunk | COA cites SOP, policy, or retrieval context ingested by System 2 | `system2_context_chunks` chunk ref, `chunk_id`, source/content hash, embedding model metadata if available |
+| System 2 graph fact | COA uses role, skill, qualification, or policy relationships accepted through System 2 | `falkor://system2/...` graph fact ref and the source `entity_update_events` ref when implemented |
+
+### Shared Update And Drift Pattern
+
+Each service stores updates separately from current materialized state:
+
+- System 1 currently uses `ranger_audit_events` and `ranger_outbox_events`; a
+  dedicated update ledger is still a target requirement.
+- System 2 uses `system2_audit_log` and should also write
+  `entity_update_events`, `decision_snapshots`, and `drift_observations`.
+- System 3 should write `app_update_events`, `agent_output_versions`, and
+  `drift_findings` when durable Postgres persistence is added.
+
+Cross-system consumers should process outbox/update events idempotently. A
+consumer marks an event as published only after its own append-only update
+record or drift finding has been written.
+
+System 3 must treat changed System 1 or System 2 source hashes as drift
+triggers for any affected COA, scenario, approval, or lesson. The old output
+stays immutable; a new planning run is created when updated recommendations are
+needed.
+
 ## System 3 Project Profile
 
 System 3 is the combat deployment intelligence and COA planning service in this repository.
