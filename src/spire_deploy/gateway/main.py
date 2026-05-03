@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException
 
-from ..agents import MissionNotFoundError, PlanningOrchestrator
+from ..agents import COAProposalResponse, MissionNotFoundError, PlanningOrchestrator
 from ..domain.models import COAProposeRequest, MissionAssignmentRequest
 from ..domain.repository import SyntheticRepository
 from .auth import require_service_auth
@@ -36,16 +36,10 @@ def assign_mission(request: MissionAssignmentRequest):
     return {"status": "assigned", "mission": mission}
 
 
-@app.post("/v1/coa/propose", dependencies=[Depends(require_service_auth)])
-def propose_coas(request: COAProposeRequest):
+@app.post("/v1/coa/propose", response_model=COAProposalResponse, dependencies=[Depends(require_service_auth)])
+def propose_coas(request: COAProposeRequest) -> COAProposalResponse:
     try:
         state = planning_orchestrator.propose_coas(request)
     except MissionNotFoundError as exc:
         raise HTTPException(status_code=404, detail="mission not found")
-    scenarios = state.rehearsal_scenarios if request.include_rehearsal_scenarios else []
-    return {
-        "missionId": request.mission_id,
-        "coas": state.coas,
-        "rehearsalScenarios": scenarios,
-        "agentTrace": state.trace,
-    }
+    return state.to_response(include_rehearsal_scenarios=request.include_rehearsal_scenarios)

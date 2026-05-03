@@ -59,3 +59,18 @@ class PlanningState(System3Model):
 
     def append_result(self, result: AgentResult, **updates: Any) -> "PlanningState":
         return self.model_copy(update={**updates, "trace": [*self.trace, result]})
+
+    def to_response(self, include_rehearsal_scenarios: bool = True) -> "COAProposalResponse":
+        return COAProposalResponse(
+            mission_id=self.mission_id,
+            coas=self.coas,
+            rehearsal_scenarios=self.rehearsal_scenarios if include_rehearsal_scenarios else [],
+            agent_trace=self.trace,
+        )
+
+
+class COAProposalResponse(System3Model):
+    mission_id: str
+    coas: list[COA]
+    rehearsal_scenarios: list[RehearsalScenario] = Field(default_factory=list)
+    agent_trace: list[AgentResult] = Field(default_factory=list)

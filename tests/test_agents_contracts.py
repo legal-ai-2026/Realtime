@@ -21,6 +21,16 @@ def test_planning_state_appends_agent_result_immutably() -> None:
     assert updated.trace == [result]
 
 
+def test_planning_state_builds_response_with_optional_rehearsals() -> None:
+    state = PlanningState(mission_id="mission-compound-iron", requested_by="system3.operator")
+
+    response = state.to_response(include_rehearsal_scenarios=False)
+
+    assert response.mission_id == "mission-compound-iron"
+    assert response.rehearsal_scenarios == []
+    assert response.model_dump(mode="json", by_alias=True)["agentTrace"] == []
+
+
 def test_evidence_refs_reject_unknown_source_type() -> None:
     with pytest.raises(ValidationError):
         EvidenceRef(source_type="UnknownObject", source_id="object-1")

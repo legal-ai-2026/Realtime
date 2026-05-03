@@ -1,4 +1,4 @@
-from .contracts import AgentName, AgentResult, AgentStatus, EvidenceRef, PlanningState
+from .contracts import AgentName, AgentResult, AgentStatus, COAProposalResponse, EvidenceRef, PlanningState
 from .local import COACriticAgent, EnemyPatternMinerAgent, MissionContextAgent, MissionNotFoundError, ScenarioGeneratorAgent
 from .orchestrator import PlanningOrchestrator
 
@@ -7,6 +7,7 @@ __all__ = [
     "AgentResult",
     "AgentStatus",
     "COACriticAgent",
+    "COAProposalResponse",
     "EvidenceRef",
     "EnemyPatternMinerAgent",
     "MissionContextAgent",

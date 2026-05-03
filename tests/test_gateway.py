@@ -48,11 +48,11 @@ def test_mission_not_found() -> None:
 def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
     payload = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator"))
     encoded = {
-        "coas": [coa.model_dump(mode="json", by_alias=True) for coa in payload["coas"]],
+        "coas": [coa.model_dump(mode="json", by_alias=True) for coa in payload.coas],
         "rehearsalScenarios": [
-            scenario.model_dump(mode="json", by_alias=True) for scenario in payload["rehearsalScenarios"]
+            scenario.model_dump(mode="json", by_alias=True) for scenario in payload.rehearsal_scenarios
         ],
-        "agentTrace": [result.model_dump(mode="json", by_alias=True) for result in payload["agentTrace"]],
+        "agentTrace": [result.model_dump(mode="json", by_alias=True) for result in payload.agent_trace],
     }
     assert len(encoded["coas"]) == 3
     assert len(encoded["rehearsalScenarios"]) == 3
@@ -78,9 +78,9 @@ def test_propose_coas_can_hide_rehearsals_without_skipping_agent_trace() -> None
             include_rehearsal_scenarios=False,
         )
     )
-    assert len(payload["coas"]) == 3
-    assert payload["rehearsalScenarios"] == []
-    assert [result.agent_name for result in payload["agentTrace"]] == [
+    assert len(payload.coas) == 3
+    assert payload.rehearsal_scenarios == []
+    assert [result.agent_name for result in payload.agent_trace] == [
         AgentName.MISSION_CONTEXT,
         AgentName.ENEMY_PATTERN_MINER,
         AgentName.SCENARIO_GENERATOR,
