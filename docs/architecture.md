@@ -12,11 +12,12 @@ The operational local flow is:
 6. Extract lessons and deployment outcomes for outbound webhook delivery.
 7. Keep Foundry Ontology and AIP Logic definitions in `foundry/` until Developer Tier credentials are available.
 
-The planning workflow currently uses four local deterministic agents:
+The planning workflow currently uses five local deterministic agents:
 
 - `MissionContextAgent` loads and links mission context from the repository.
 - `EnemyPatternMinerAgent` selects mission-relevant enemy patterns by confidence.
 - `ScenarioGeneratorAgent` creates distinct rehearsal scenarios.
 - `COACriticAgent` scores COAs, cites ROE/intel, and preserves the human approval gate.
+- `PlanningGuardAgent` validates classification ceilings, required citations, and approval state before results leave the workflow.
 
 Production assumptions such as CBAC, mTLS, DoD PKI, IL5/IL6, and RMF/cATO are architecture targets. They are not mocked as false security in local code.

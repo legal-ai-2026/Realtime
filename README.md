@@ -43,8 +43,9 @@ COA proposal runs through an explicit local agent workflow:
 - `EnemyPatternMinerAgent` selects relevant enemy patterns.
 - `ScenarioGeneratorAgent` creates rehearsal variants.
 - `COACriticAgent` scores COAs and assigns ROE status.
+- `PlanningGuardAgent` validates classification ceilings, required citations, and the human approval gate.
 
-`POST /v1/coa/propose` returns an `agentTrace` so callers can inspect the evidence and outputs for each step.
+`POST /v1/coa/propose` returns a typed COA proposal response with `coas`, optional `rehearsalScenarios`, and `agentTrace` so callers can inspect the evidence and outputs for each step.
 
 ## Operational Posture
 
