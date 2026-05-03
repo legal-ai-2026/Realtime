@@ -166,8 +166,9 @@ Each service stores updates separately from current materialized state:
   dedicated update ledger is still a target requirement.
 - System 2 uses `system2_audit_log` and should also write
   `entity_update_events`, `decision_snapshots`, and `drift_observations`.
-- System 3 should write `app_update_events`, `agent_output_versions`, and
-  `drift_findings` when durable Postgres persistence is added.
+- System 3 writes `app_update_events` when `DATABASE_URL` is configured and
+  should add `agent_output_versions` and `drift_findings` as drift handling
+  matures.
 
 Cross-system consumers should process outbox/update events idempotently. A
 consumer marks an event as published only after its own append-only update
@@ -190,7 +191,8 @@ Project details for the other applications:
 - API title: `System 3 Operations Gateway`
 - Primary responsibility: generate, validate, store, retrieve, and review COA planning runs.
 - Current canonical-read implementation: `SyntheticRepository`, backed by `data/synthetic/`.
-- Current checkpoint store: Redis when `REDIS_URL` is set, otherwise in-memory.
+- Current durable store: Postgres when `DATABASE_URL` is set.
+- Current checkpoint/cache store: Redis when `REDIS_URL` is set, otherwise in-memory.
 - Current graph/vector usage: configured and health-checkable, but not yet in the recommendation path.
 - Primary stable run ID: `planning-run-{uuid}`.
 - Primary derived output IDs: `coa-{missionId}-{seq}` and `scenario-{missionId}-{seq}`.
@@ -322,6 +324,7 @@ Recommended canonical tables:
 Recommended append-only update tables:
 
 - `source_record_versions`
+- `coa_approval_events`
 - `app_update_events`
 - `agent_output_versions`
 - `drift_findings`
@@ -448,7 +451,7 @@ Use Redis for:
 - idempotency keys
 - short-lived workflow state
 
-Every important decision, approval, and update must be persisted to Postgres update tables. Redis loss must not destroy the audit trail once Postgres persistence is added.
+Every important decision, approval, and update must be persisted to Postgres update tables when `DATABASE_URL` is configured. Redis loss must not destroy the audit trail when Postgres is available.
 
 ## System 3 Data Changes
 
@@ -457,20 +460,22 @@ System 3 is the COA planning and rehearsal agent service. It reads canonical mis
 Current implementation state:
 
 - Reads mission context from `data/synthetic/` through `SyntheticRepository`.
-- Stores planning runs in Redis when `REDIS_URL` is configured.
-- Falls back to in-memory planning-run storage when Redis is not configured.
+- Persists planning runs, agent outputs, COAs, rehearsal scenarios, COA approval events, and app update events to Postgres when `DATABASE_URL` is configured.
+- Uses Redis as a best-effort cache/checkpoint when both `DATABASE_URL` and `REDIS_URL` are configured.
+- Stores planning runs and ledgers in Redis when only `REDIS_URL` is configured.
+- Falls back to in-memory planning-run and ledger storage when neither Postgres nor Redis is configured.
 - Exposes infrastructure health for Postgres, Redis, and FalkorDB.
 - Accepts upstream `sourceRefs` in `POST /v1/coa/propose` and carries them
   into generated COAs, rehearsal scenarios, proposal responses, and agent
   trace entries.
-- Does not yet persist canonical records, update ledgers, graph relationships, or embeddings to Postgres/FalkorDB/pgvector.
+- Does not yet persist graph relationships or embeddings to FalkorDB/pgvector.
 
 Target shared-infra behavior:
 
 - Read canonical objects from Postgres by stable IDs.
 - Expand relationship context through FalkorDB.
 - Retrieve relevant textual context through pgvector.
-- Persist planning runs, agent outputs, approval decisions, and drift findings to Postgres append-only tables.
+- Persist planning runs, agent outputs, approval decisions, and future drift findings to Postgres append-only tables.
 - Use Redis only as a checkpoint/cache for active runs.
 
 ### System 3 API Surface
@@ -485,7 +490,9 @@ System 3 exposes these routes to other applications:
 | `POST /v1/mission/assignment` | local assignment update | yes, `missionId`, `soldierIds` |
 | `POST /v1/coa/propose` | create a planning run | yes, `missionId` |
 | `GET /v1/coa/proposals/{runId}` | fetch stored planning run | yes, `runId` |
+| `GET /v1/coa/proposals/{runId}/approval-events` | fetch COA approval ledger for a run | yes, `runId` |
 | `POST /v1/coa/proposals/{runId}/approval` | approve or reject a COA | yes, `runId`, `coaId` |
+| `GET /v1/update-events` | fetch update ledger entries by object filter | yes, `objectType`, `objectId` |
 
 ### System 3 Request Payloads
 
@@ -649,6 +656,51 @@ Approval response:
 }
 ```
 
+Approval event response:
+
+```json
+[
+  {
+    "eventId": "approval-...",
+    "runId": "planning-run-...",
+    "coaId": "coa-mission-compound-iron-1",
+    "reviewedBy": "commander.id",
+    "decision": "Approve",
+    "justification": "Approved after review.",
+    "sourceRefs": [],
+    "occurredAt": "2026-05-03T00:00:00Z",
+    "payload": {
+      "beforeState": "Proposed",
+      "afterState": "Approved",
+      "missionId": "mission-compound-iron"
+    }
+  }
+]
+```
+
+Update event response:
+
+```json
+[
+  {
+    "updateId": "update-...",
+    "appId": "system3",
+    "actorId": "commander.id",
+    "objectType": "COA",
+    "objectId": "coa-mission-compound-iron-1",
+    "operation": "Approve",
+    "sourceRefs": [],
+    "reason": "Approved after review.",
+    "occurredAt": "2026-05-03T00:00:00Z",
+    "payload": {
+      "runId": "planning-run-...",
+      "beforeState": "Proposed",
+      "afterState": "Approved"
+    }
+  }
+]
+```
+
 Infrastructure health response:
 
 ```json
@@ -701,11 +753,11 @@ Current trace references use:
 }
 ```
 
-Important implementation detail: current `agentTrace` IDs are object-level references only. When moving to shared Postgres persistence, each trace reference must be enriched with `recordVersion`, `recordHash`, and optionally `fieldPath`.
+Important implementation detail: current `agentTrace` IDs are object-level references only. Persisted `sourceRefs` carry the durable locators and optional `recordVersion`, `recordHash`, and `fieldPath` values needed for drift checks.
 The implemented `sourceRefs` field already carries `locator`, optional
 `recordVersion`, `recordHash`, `sourceHash`, and `fieldPath`; local synthetic
-records currently use `synthetic://system3/...` locators until durable
-Postgres persistence is added.
+records currently use `synthetic://system3/...` locators until the canonical
+mission context moves out of synthetic fixtures.
 
 ### System 3 Redis Keys
 
@@ -726,7 +778,7 @@ Redis value:
 - serialized `PlanningState`
 - includes context, selected patterns, scenarios, COAs, and agent trace
 
-Redis is only a checkpoint/cache. Other projects should not treat this Redis key as canonical. Durable consumers should use the API now and Postgres `planning_runs` / `agent_outputs` once persistence is added.
+Redis is only a checkpoint/cache. Other projects should not treat this Redis key as canonical. Durable consumers should use the API and, when `DATABASE_URL` is configured, Postgres `planning_runs` / `agent_outputs`.
 
 ### System 3 Current Recommendation Logic
 
@@ -804,9 +856,11 @@ These are derived from source records and must include provenance. They are not 
 | --- | --- | --- | --- |
 | `GET /v1/mission-context/{missionId}` | mission context by ID | none | none |
 | `POST /v1/mission/assignment` | mission and soldier IDs | in-memory mission assignment only | `app_update_events`, `mission_assignments`, FalkorDB `ASSIGNED_TO` edge version |
-| `POST /v1/coa/propose` | mission context, ROE, intel, patterns, terrain | Redis or memory planning run | `planning_runs`, `agent_outputs`, `coas`, `rehearsal_scenarios`, graph edges, output version rows |
+| `POST /v1/coa/propose` | mission context, ROE, intel, patterns, terrain | Postgres planning run / agent outputs / COAs / scenarios when configured; otherwise Redis or memory checkpoint | graph edges and output version rows |
 | `GET /v1/coa/proposals/{runId}` | stored planning run | none | none |
-| `POST /v1/coa/proposals/{runId}/approval` | stored planning run and COA | updates stored COA state in Redis or memory | `app_update_events`, `coas.state`, `agent_output_versions`, approval event |
+| `GET /v1/coa/proposals/{runId}/approval-events` | stored approval ledger by run ID | none | none |
+| `POST /v1/coa/proposals/{runId}/approval` | stored planning run and COA | updates stored COA state and writes `coa_approval_events` plus `app_update_events` when Postgres is configured; otherwise writes the same ledgers to Redis or memory | `agent_output_versions` |
+| `GET /v1/update-events` | stored update ledger filtered by object type or ID | none | none |
 | `GET /v1/healthz/infrastructure` | env config and TCP reachability | none | none |
 
 ### Planning Run Write Shape

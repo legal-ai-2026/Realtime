@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, HTTPException
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Query
 
 from ..agents import (
     COAApprovalEvent,
@@ -75,6 +77,33 @@ def get_coa_proposal(run_id: str) -> COAProposalResponse:
     if state is None:
         raise HTTPException(status_code=404, detail="planning run not found")
     return state.to_response(include_rehearsal_scenarios=True)
+
+
+@app.get(
+    "/v1/coa/proposals/{run_id}/approval-events",
+    response_model=list[COAApprovalEvent],
+    dependencies=[Depends(require_service_auth)],
+)
+def get_coa_approval_events(
+    run_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[COAApprovalEvent]:
+    if planning_run_store.get(run_id) is None:
+        raise HTTPException(status_code=404, detail="planning run not found")
+    return planning_run_store.list_approval_events(run_id=run_id, limit=limit)
+
+
+@app.get(
+    "/v1/update-events",
+    response_model=list[PlanningUpdateEvent],
+    dependencies=[Depends(require_service_auth)],
+)
+def list_update_events(
+    object_type: Annotated[str | None, Query(alias="objectType")] = None,
+    object_id: Annotated[str | None, Query(alias="objectId")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[PlanningUpdateEvent]:
+    return planning_run_store.list_update_events(object_type=object_type, object_id=object_id, limit=limit)
 
 
 @app.post(

@@ -18,7 +18,14 @@ from .local import (
     ScenarioGeneratorAgent,
 )
 from .orchestrator import PlanningOrchestrator
-from .store import InMemoryPlanningRunStore, PlanningRunStore, RedisPlanningRunStore, build_planning_run_store
+from .store import (
+    CachedPlanningRunStore,
+    InMemoryPlanningRunStore,
+    PlanningRunStore,
+    PostgresPlanningRunStore,
+    RedisPlanningRunStore,
+    build_planning_run_store,
+)
 
 __all__ = [
     "AgentName",
@@ -27,6 +34,7 @@ __all__ = [
     "COACriticAgent",
     "COAApprovalEvent",
     "COAProposalResponse",
+    "CachedPlanningRunStore",
     "EvidenceRef",
     "EnemyPatternMinerAgent",
     "MissionContextAgent",
@@ -37,6 +45,7 @@ __all__ = [
     "PlanningRunStore",
     "PlanningState",
     "PlanningUpdateEvent",
+    "PostgresPlanningRunStore",
     "RedisPlanningRunStore",
     "build_planning_run_store",
     "InMemoryPlanningRunStore",

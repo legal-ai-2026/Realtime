@@ -7,9 +7,11 @@ from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
 from spire_deploy.gateway.main import (
     assign_mission,
+    get_coa_approval_events,
     get_coa_proposal,
     healthz,
     infrastructure_healthz,
+    list_update_events,
     mission_context,
     propose_coas,
     review_coa,
@@ -204,6 +206,34 @@ def test_review_coa_records_approval_and_update_events() -> None:
     assert approval_events[-1].payload["afterState"] == COAState.APPROVED.value
     assert update_events[-1].object_id == target_coa.coa_id
     assert update_events[-1].source_refs
+
+
+def test_approval_and_update_event_endpoints_return_ledgers() -> None:
+    proposed = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator"))
+    target_coa = proposed.coas[0]
+
+    review_coa(
+        proposed.run_id,
+        COAApprovalRequest(
+            coa_id=target_coa.coa_id,
+            reviewed_by="system3.commander",
+            decision=COAApprovalDecision.APPROVE,
+            justification="Human approval for rehearsal execution.",
+        ),
+    )
+
+    approval_events = get_coa_approval_events(proposed.run_id)
+    update_events = list_update_events(object_type="COA", object_id=target_coa.coa_id)
+    assert approval_events[-1].run_id == proposed.run_id
+    assert approval_events[-1].source_refs
+    assert update_events[-1].object_id == target_coa.coa_id
+    assert update_events[-1].payload["afterState"] == COAState.APPROVED.value
+
+
+def test_approval_event_endpoint_returns_404_for_missing_run() -> None:
+    with pytest.raises(HTTPException) as exc:
+        get_coa_approval_events("planning-run-missing")
+    assert exc.value.status_code == 404
 
 
 def test_assignment_updates_in_memory_repository() -> None:

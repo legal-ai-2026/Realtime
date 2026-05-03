@@ -33,7 +33,8 @@ FALKORDB_URL=redis://:...@falkordb-host:6379/0
 PGVECTOR_ENABLED=true
 ```
 
-Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. When `REDIS_URL` is configured, planning runs are stored in Redis; otherwise they use the in-memory fallback.
+Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. Without `DATABASE_URL`, planning runs use Redis when `REDIS_URL` is configured and otherwise fall back to in-memory storage.
+When `DATABASE_URL` is configured, planning runs, generated agent outputs, COAs, rehearsal scenarios, approval events, and update events are persisted in Postgres. If both `DATABASE_URL` and `REDIS_URL` are configured, Postgres is the durable store and Redis is used as a best-effort cache/checkpoint.
 
 For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
 
@@ -47,7 +48,7 @@ COA proposal runs through an explicit local agent workflow:
 - `COACriticAgent` scores COAs and assigns ROE status.
 - `PlanningGuardAgent` validates classification ceilings, required citations, and the human approval gate.
 
-`POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, `sourceRefs`, and `agentTrace` so callers can inspect the exact records behind each output. Callers from System 1 or System 2 can pass upstream `sourceRefs` instead of full external records; System 3 carries those refs onto every generated COA and rehearsal scenario. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
+`POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, `sourceRefs`, and `agentTrace` so callers can inspect the exact records behind each output. Callers from System 1 or System 2 can pass upstream `sourceRefs` instead of full external records; System 3 carries those refs onto every generated COA and rehearsal scenario. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. Approval and update ledgers are available through `GET /v1/coa/proposals/{runId}/approval-events` and `GET /v1/update-events`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
 
 ## Operational Posture
 

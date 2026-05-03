@@ -16,7 +16,9 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `POST /v1/mission/assignment`
 - `POST /v1/coa/propose`
 - `GET /v1/coa/proposals/{runId}`
+- `GET /v1/coa/proposals/{runId}/approval-events`
 - `POST /v1/coa/proposals/{runId}/approval`
+- `GET /v1/update-events`
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 
@@ -71,6 +73,20 @@ influences the run, callers should pass refs instead of full external records:
 - `justification`
 
 It returns `COAApprovalResponse` and updates the stored COA state. COAs with `roeStatus=Violation` cannot be approved.
+
+Approval review writes two append-only ledger records:
+
+- `COAApprovalEvent`, scoped to the planning run and COA.
+- `PlanningUpdateEvent`, scoped to the updated object.
+
+Read them with:
+
+```http
+GET /v1/coa/proposals/{runId}/approval-events?limit=100
+GET /v1/update-events?objectType=COA&objectId=coa-mission-compound-iron-1&limit=100
+```
+
+When `DATABASE_URL` is configured these ledgers are persisted in Postgres. When only `REDIS_URL` is configured they are checkpointed in Redis with the planning run TTL. With neither configured they remain in memory for local tests.
 
 `GET /v1/healthz/infrastructure` returns safe reachability checks for configured Postgres, Redis, and FalkorDB endpoints. Passwords and full credential-bearing URLs are never returned.
 

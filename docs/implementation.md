@@ -5,7 +5,7 @@ The Python package lives in `src/spire_deploy/`.
 - `agents/contracts.py` contains shared planning state, evidence references, agent result models, and typed COA proposal responses.
 - `agents/local.py` implements deterministic local planning and guardrail agents.
 - `agents/orchestrator.py` runs the COA planning workflow in order.
-- `agents/store.py` defines the planning run storage boundary and current in-memory implementation.
+- `agents/store.py` defines the planning run storage boundary with in-memory, Redis, and Postgres implementations. Postgres persists planning runs, agent outputs, COAs, rehearsal scenarios, approval events, and update events when `DATABASE_URL` is configured.
 - `domain/models.py` contains Pydantic models and enum validation.
 - `domain/repository.py` loads deterministic synthetic fixtures.
 - `infra/health.py` checks configured external datastore reachability without exposing credentials.
