@@ -14,7 +14,14 @@ from spire_deploy.gateway.main import (
     propose_coas,
     review_coa,
 )
-from spire_deploy.domain.models import COAApprovalDecision, COAApprovalRequest, COAProposeRequest, COAState, MissionAssignmentRequest
+from spire_deploy.domain.models import (
+    COAApprovalDecision,
+    COAApprovalRequest,
+    COAProposeRequest,
+    COAState,
+    MissionAssignmentRequest,
+    SourceRef,
+)
 
 pytestmark = pytest.mark.usefixtures("service_api_key")
 
@@ -72,6 +79,8 @@ def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
     }
     assert len(encoded["coas"]) == 3
     assert len(encoded["rehearsalScenarios"]) == 3
+    assert all(coa["sourceRefs"] for coa in encoded["coas"])
+    assert payload.source_refs
     assert {coa["insertionOption"] for coa in encoded["coas"]} == {
         "GroundConvoy",
         "AirAssault",
@@ -85,6 +94,37 @@ def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
         AgentName.COA_CRITIC.value,
         AgentName.PLANNING_GUARD.value,
     ]
+
+
+def test_propose_coas_carries_system1_and_system2_source_refs() -> None:
+    source_refs = [
+        SourceRef(
+            source_system="system1",
+            object_type="Recommendation",
+            object_id="rec-1",
+            locator="postgres://ranger_runs/run-1#record.recommendations[0]",
+            role="upstream_recommendation",
+        ),
+        SourceRef(
+            source_system="system2",
+            object_type="AgentRun",
+            object_id="system2-run-1",
+            locator="postgres://system2_agent_runs/system2-run-1#recommendation",
+            role="roster_recommendation",
+        ),
+    ]
+
+    payload = propose_coas(
+        COAProposeRequest(
+            mission_id="mission-compound-iron",
+            requested_by="system3.operator",
+            source_refs=source_refs,
+        )
+    )
+
+    source_systems = {ref.source_system for ref in payload.source_refs}
+    assert {"system1", "system2"}.issubset(source_systems)
+    assert all({"system1", "system2"}.issubset({ref.source_system for ref in coa.source_refs}) for coa in payload.coas)
 
 
 def test_propose_coas_can_hide_rehearsals_without_skipping_agent_trace() -> None:

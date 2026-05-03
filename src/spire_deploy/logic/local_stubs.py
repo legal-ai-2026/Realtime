@@ -11,6 +11,13 @@ from ..domain.models import (
     ROEStatus,
     RehearsalScenario,
 )
+from ..domain.provenance import (
+    dedupe_source_refs,
+    mission_intel_refs,
+    mission_roe_refs,
+    selected_pattern_refs,
+    synthetic_ref,
+)
 
 
 def assess_roe(summary: str) -> ROEStatus:
@@ -49,6 +56,13 @@ def generate_rehearsal_scenarios(context: MissionContextResponse) -> list[Rehear
                 ],
                 cited_pattern_ids=pattern_ids[:2],
                 cited_roe_rule_ids=roe_ids,
+                source_refs=dedupe_source_refs(
+                    [
+                        synthetic_ref("Mission", context.mission.mission_id, "scenario_mission", "$.mission"),
+                        *selected_pattern_refs(context, pattern_ids[:2]),
+                        *mission_roe_refs(context),
+                    ]
+                ),
             )
         )
     return scenarios
@@ -84,6 +98,15 @@ def generate_coas_from_scenarios(context: MissionContextResponse, scenarios: lis
                 risk_score=round(0.2 + index * 0.17, 2),
                 roe_status=assess_roe(summary),
                 state=COAState.PROPOSED,
+                source_refs=dedupe_source_refs(
+                    [
+                        synthetic_ref("Mission", context.mission.mission_id, "coa_mission", "$.mission"),
+                        synthetic_ref("RehearsalScenario", scenario.scenario_id, "based_on_scenario"),
+                        *scenario.source_refs,
+                        *mission_intel_refs(context),
+                        *mission_roe_refs(context),
+                    ]
+                ),
             )
         )
     return coas

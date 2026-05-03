@@ -4,7 +4,7 @@ import pytest
 
 from spire_deploy.agents import AgentName, MissionNotFoundError, PlanningGuardAgent, PlanningGuardrailError, PlanningOrchestrator
 from spire_deploy.agents.contracts import PlanningState
-from spire_deploy.domain.models import COA, COAProposeRequest, ClassificationMarking, InsertionOption, ROEStatus
+from spire_deploy.domain.models import COA, COAProposeRequest, ClassificationMarking, InsertionOption, ROEStatus, SourceRef
 from spire_deploy.domain.repository import SyntheticRepository
 
 
@@ -27,9 +27,35 @@ def test_planning_orchestrator_runs_ordered_agent_trace() -> None:
     assert len(state.selected_enemy_patterns) == 2
     assert len(state.rehearsal_scenarios) == 3
     assert len(state.coas) == 3
+    assert all(coa.source_refs for coa in state.coas)
+    assert all(scenario.source_refs for scenario in state.rehearsal_scenarios)
     assert {coa.insertion_option for coa in state.coas} == {
         scenario.insertion_option for scenario in state.rehearsal_scenarios
     }
+
+
+def test_planning_orchestrator_preserves_upstream_source_refs() -> None:
+    orchestrator = PlanningOrchestrator(SyntheticRepository())
+    upstream_ref = SourceRef(
+        source_system="system2",
+        object_type="AgentRun",
+        object_id="system2-run-1",
+        locator="postgres://system2_agent_runs/system2-run-1#recommendation",
+        role="roster_recommendation",
+        source_hash="sha256:system2-run-1",
+    )
+
+    state = orchestrator.propose_coas(
+        COAProposeRequest(
+            mission_id="mission-compound-iron",
+            requested_by="system3.operator",
+            source_refs=[upstream_ref],
+        )
+    )
+
+    assert upstream_ref in state.collect_source_refs()
+    assert all(upstream_ref in coa.source_refs for coa in state.coas)
+    assert any(upstream_ref in result.source_refs for result in state.trace)
 
 
 def test_planning_orchestrator_reports_missing_mission() -> None:

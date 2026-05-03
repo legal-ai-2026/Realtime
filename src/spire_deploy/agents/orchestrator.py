@@ -16,7 +16,11 @@ class PlanningOrchestrator:
         self.guard_agent = PlanningGuardAgent()
 
     def propose_coas(self, request: COAProposeRequest) -> PlanningState:
-        state = PlanningState(mission_id=request.mission_id, requested_by=request.requested_by)
+        state = PlanningState(
+            mission_id=request.mission_id,
+            requested_by=request.requested_by,
+            external_source_refs=request.source_refs,
+        )
         state = self.context_agent.run(state)
         state = self.pattern_agent.run(state)
         state = self.scenario_agent.run(state)

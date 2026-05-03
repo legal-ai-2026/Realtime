@@ -56,6 +56,18 @@ class InsertionOption(StrEnum):
     WATERBORNE = "Waterborne"
 
 
+class SourceRef(System3Model):
+    source_system: str = Field(min_length=1)
+    object_type: str = Field(min_length=1)
+    object_id: str = Field(min_length=1)
+    locator: str = Field(min_length=1)
+    role: str | None = None
+    record_version: int | None = Field(default=None, ge=1)
+    record_hash: str | None = None
+    source_hash: str | None = None
+    field_path: str | None = None
+
+
 class Soldier(System3Model):
     soldier_id: str = Field(pattern=r"^soldier-[a-z0-9-]+$")
     display_name: str
@@ -155,6 +167,7 @@ class COA(System3Model):
     roe_status: ROEStatus
     state: COAState = COAState.DRAFT
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
+    source_refs: list[SourceRef] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def violation_cannot_be_approved(self) -> "COA":
@@ -173,6 +186,7 @@ class RehearsalScenario(System3Model):
     cited_pattern_ids: list[str]
     cited_roe_rule_ids: list[str]
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
+    source_refs: list[SourceRef] = Field(default_factory=list)
 
 
 class LessonLearned(System3Model):
@@ -207,6 +221,7 @@ class COAProposeRequest(System3Model):
     mission_id: str
     requested_by: str
     include_rehearsal_scenarios: bool = True
+    source_refs: list[SourceRef] = Field(default_factory=list)
 
 
 class COAApprovalDecision(StrEnum):

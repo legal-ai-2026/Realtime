@@ -1,6 +1,14 @@
 from __future__ import annotations
 
 from ..domain.models import COAState, ClassificationMarking
+from ..domain.provenance import (
+    context_source_refs,
+    dedupe_source_refs,
+    mission_intel_refs,
+    mission_roe_refs,
+    selected_pattern_refs,
+    synthetic_ref,
+)
 from ..domain.repository import SyntheticRepository
 from ..logic.local_stubs import generate_coas_from_scenarios, generate_rehearsal_scenarios
 from .contracts import AgentName, AgentResult, AgentStatus, EvidenceRef, PlanningState
@@ -47,6 +55,7 @@ class MissionContextAgent:
             status=AgentStatus.SUCCEEDED,
             summary="Loaded mission context from operational repository.",
             output_refs=output_refs,
+            source_refs=dedupe_source_refs([*context_source_refs(context), *state.external_source_refs]),
             metrics={
                 "assignedSoldiers": len(context.assigned_soldiers),
                 "intelReports": len(context.intel_reports),
@@ -71,6 +80,16 @@ class EnemyPatternMinerAgent:
             summary="Selected mission-relevant enemy patterns ordered by confidence.",
             input_refs=[EvidenceRef(source_type="IntelReport", source_id=report.report_id) for report in context.intel_reports],
             output_refs=[EvidenceRef(source_type="EnemyPattern", source_id=pattern.pattern_id) for pattern in selected],
+            source_refs=dedupe_source_refs(
+                [
+                    *mission_intel_refs(context),
+                    *[
+                        synthetic_ref("EnemyPattern", pattern.pattern_id, "selected_enemy_pattern", "$.enemyPatterns")
+                        for pattern in selected
+                    ],
+                    *state.external_source_refs,
+                ]
+            ),
             warnings=warnings,
             metrics={"selectedPatterns": len(selected)},
         )
@@ -83,7 +102,21 @@ class ScenarioGeneratorAgent:
     def run(self, state: PlanningState) -> PlanningState:
         context = _require_context(state)
         scenario_context = context.model_copy(update={"enemy_patterns": state.selected_enemy_patterns})
-        scenarios = generate_rehearsal_scenarios(scenario_context)
+        scenarios = [
+            scenario.model_copy(
+                update={
+                    "source_refs": dedupe_source_refs(
+                        [
+                            synthetic_ref("Mission", context.mission.mission_id, "scenario_mission", "$.mission"),
+                            *selected_pattern_refs(context, scenario.cited_pattern_ids),
+                            *mission_roe_refs(context),
+                            *state.external_source_refs,
+                        ]
+                    )
+                }
+            )
+            for scenario in generate_rehearsal_scenarios(scenario_context)
+        ]
         result = AgentResult(
             agent_name=self.name,
             status=AgentStatus.SUCCEEDED,
@@ -99,6 +132,7 @@ class ScenarioGeneratorAgent:
             output_refs=[
                 EvidenceRef(source_type="RehearsalScenario", source_id=scenario.scenario_id) for scenario in scenarios
             ],
+            source_refs=dedupe_source_refs([ref for scenario in scenarios for ref in scenario.source_refs]),
             metrics={"scenarios": len(scenarios)},
         )
         return state.append_result(result, rehearsal_scenarios=scenarios)
@@ -109,7 +143,30 @@ class COACriticAgent:
 
     def run(self, state: PlanningState) -> PlanningState:
         context = _require_context(state)
-        coas = generate_coas_from_scenarios(context, state.rehearsal_scenarios)
+        coas = []
+        for coa in generate_coas_from_scenarios(context, state.rehearsal_scenarios):
+            scenario = next(
+                (
+                    scenario
+                    for scenario in state.rehearsal_scenarios
+                    if scenario.insertion_option == coa.insertion_option
+                ),
+                None,
+            )
+            coa_source_refs = [
+                synthetic_ref("Mission", context.mission.mission_id, "coa_mission", "$.mission"),
+                *mission_intel_refs(context),
+                *mission_roe_refs(context),
+                *state.external_source_refs,
+            ]
+            if scenario is not None:
+                coa_source_refs.extend(
+                    [
+                        synthetic_ref("RehearsalScenario", scenario.scenario_id, "based_on_scenario"),
+                        *scenario.source_refs,
+                    ]
+                )
+            coas.append(coa.model_copy(update={"source_refs": dedupe_source_refs(coa_source_refs)}))
         result = AgentResult(
             agent_name=self.name,
             status=AgentStatus.SUCCEEDED,
@@ -123,6 +180,7 @@ class COACriticAgent:
                 *[EvidenceRef(source_type="ROERule", source_id=rule.roe_rule_id) for rule in context.roe_rules],
             ],
             output_refs=[EvidenceRef(source_type="COA", source_id=coa.coa_id) for coa in coas],
+            source_refs=dedupe_source_refs([ref for coa in coas for ref in coa.source_refs]),
             metrics={
                 "coas": len(coas),
                 "maxRiskScore": max((coa.risk_score for coa in coas), default=0),
@@ -155,6 +213,7 @@ class PlanningGuardAgent:
                 else "Planning guardrails failed."
             ),
             input_refs=input_refs,
+            source_refs=state.collect_source_refs(),
             warnings=failures,
             metrics={
                 "checkedCoas": len(state.coas),

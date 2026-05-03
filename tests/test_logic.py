@@ -13,6 +13,7 @@ def test_scenarios_have_three_distinct_insertion_options() -> None:
     assert len({scenario.insertion_option for scenario in scenarios}) == 3
     assert all(len(scenario.key_decision_moments) == 3 for scenario in scenarios)
     assert all(scenario.cited_roe_rule_ids for scenario in scenarios)
+    assert all(scenario.source_refs for scenario in scenarios)
 
 
 def test_coas_cite_intel_and_roe() -> None:
@@ -23,6 +24,7 @@ def test_coas_cite_intel_and_roe() -> None:
     assert all(coa.cited_intel_report_ids for coa in coas)
     assert all(coa.cited_roe_rule_ids for coa in coas)
     assert all(coa.state == COAState.PROPOSED for coa in coas)
+    assert all(coa.source_refs for coa in coas)
 
 
 def test_roe_violation_validation_blocks_approval() -> None:
