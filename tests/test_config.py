@@ -17,13 +17,56 @@ def test_load_settings_reads_datastore_urls_and_pgvector_flag() -> None:
         {
             "SYSTEM3_API_KEY": "local-key",
             "DATABASE_URL": "postgresql://system3:pass@postgres:5432/system3",
+            "PGVECTOR_CONNECTION_STRING": "postgresql+psycopg://system3:pass@postgres:5432/system3",
             "REDIS_URL": "redis://:pass@redis:6379/0",
             "FALKORDB_URL": "rediss://:pass@falkordb:6379/0",
+            "FALKORDB_BROWSER_URL": "http://falkordb:3000",
             "PGVECTOR_ENABLED": "true",
+            "POSTGRES_HOST": "postgres",
+            "POSTGRES_PORT": "5432",
+            "POSTGRES_DB": "system3",
+            "POSTGRES_USER": "system3",
+            "POSTGRES_PASSWORD": "pass",
+            "REDIS_HOST": "redis",
+            "REDIS_PORT": "6379",
+            "REDIS_PASSWORD": "pass",
+            "FALKORDB_HOST": "falkordb",
+            "FALKORDB_PORT": "6379",
+            "FALKORDB_PASSWORD": "pass",
         }
     )
     assert settings.require_api_key() == "local-key"
     assert settings.configured_backends == {"postgres", "redis", "falkordb", "pgvector"}
+    assert settings.postgres_port == 5432
+    assert settings.redis_port == 6379
+    assert settings.falkordb_browser_url == "http://falkordb:3000"
+
+
+def test_load_settings_implies_pgvector_when_connection_string_is_present() -> None:
+    settings = load_settings(
+        {
+            "PGVECTOR_CONNECTION_STRING": "postgresql+psycopg://system3:pass@postgres:5432/system3",
+        }
+    )
+
+    assert settings.pgvector_enabled is True
+    assert "pgvector" in settings.configured_backends
+
+
+def test_redacted_summary_hides_url_passwords() -> None:
+    settings = load_settings(
+        {
+            "DATABASE_URL": "postgresql://system3:secret@postgres:5432/system3",
+            "REDIS_URL": "redis://:secret@redis:6379/0",
+            "FALKORDB_URL": "redis://:secret@falkordb:6379",
+        }
+    )
+
+    summary = settings.redacted_summary()
+
+    assert summary["database_url"] == "postgresql://system3:***@postgres:5432/system3"
+    assert summary["redis_url"] == "redis://***@redis:6379/0"
+    assert summary["falkordb_url"] == "redis://***@falkordb:6379"
 
 
 def test_load_settings_rejects_invalid_backend_urls() -> None:
@@ -34,3 +77,8 @@ def test_load_settings_rejects_invalid_backend_urls() -> None:
 def test_load_settings_rejects_invalid_boolean() -> None:
     with pytest.raises(ValueError, match="PGVECTOR_ENABLED"):
         load_settings({"PGVECTOR_ENABLED": "sometimes"})
+
+
+def test_load_settings_rejects_invalid_port() -> None:
+    with pytest.raises(ValueError, match="REDIS_PORT"):
+        load_settings({"REDIS_PORT": "not-a-port"})
