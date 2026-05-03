@@ -40,6 +40,16 @@ For cross-application data sharing, stable IDs, provenance, and drift tracking, 
 
 ## Agentic Planning
 
+System 3 now has two connected local workflows.
+
+The mission/training-state loop keeps raw evidence, inferred state, generated options, approved scenario injects, and lessons learned separate:
+
+- `POST /v1/evidence/ingest` normalizes field evidence into observations.
+- The state estimator updates observable-proxy metrics such as fatigue load, communication degradation, situational confusion, leadership stress, tempo loss, and safety-margin risk.
+- The recommendation generator returns a recommended change, a safer fallback, and a hold-current-state option, each with an evidence bundle and policy checks.
+- `POST /v1/scenario-injects/{recommendationId}/approval` is the human approval boundary for scenario injects.
+- `POST /v1/lessons-learned/capture` records the post-action lesson from an approved inject and AAR note.
+
 COA proposal runs through an explicit local agent workflow:
 
 - `MissionContextAgent` loads mission context.

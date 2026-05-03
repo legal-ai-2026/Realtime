@@ -8,6 +8,18 @@
       "guards": ["classificationCeiling", "ROERule"]
     },
     {
+      "apiName": "IngestFieldEvidence",
+      "inputs": ["missionId", "reportedBy", "evidenceText", "sourceType"],
+      "outputs": ["FieldEvidence", "Observation", "MissionStateEstimate", "ScenarioInjectRecommendation"],
+      "guards": ["sourceRefsRequired", "classificationMarking"]
+    },
+    {
+      "apiName": "ApproveScenarioInject",
+      "inputs": ["recommendationId", "reviewedBy", "decision", "justification"],
+      "outputs": ["ScenarioInject"],
+      "guards": ["humanApprovalRequired", "evidenceBundleRequired", "safeStressEnvelope"]
+    },
+    {
       "apiName": "ProposeCOA",
       "inputs": ["missionId", "requestedBy"],
       "outputs": ["COA"],

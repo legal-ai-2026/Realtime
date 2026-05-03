@@ -14,11 +14,40 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /v1/healthz/infrastructure`
 - `GET /v1/mission-context/{missionId}`
 - `POST /v1/mission/assignment`
+- `POST /v1/evidence/ingest`
+- `GET /v1/mission-state/{missionId}`
+- `POST /v1/scenario-injects/{recommendationId}/approval`
+- `POST /v1/lessons-learned/capture`
 - `POST /v1/coa/propose`
 - `GET /v1/coa/proposals/{runId}`
 - `GET /v1/coa/proposals/{runId}/approval-events`
 - `POST /v1/coa/proposals/{runId}/approval`
 - `GET /v1/update-events`
+
+`POST /v1/evidence/ingest` accepts `FieldEvidenceInput` and returns the closed-loop mission/training-state response:
+
+- `evidenceId`
+- normalized `observations`
+- `stateEstimate` with latent proxy scores such as fatigue load, communication degradation, and situational confusion
+- three `recommendations`:
+  - `RecommendedChange`
+  - `SaferFallback`
+  - `HoldCurrentState`
+
+The state estimate uses observable evidence only. It does not model or claim direct knowledge of a soldier's thoughts. Every generated recommendation includes an `evidenceBundle` with observation IDs, source refs, uncertainty, and policy checks.
+
+`GET /v1/mission-state/{missionId}` returns the latest stored `MissionStateEstimate` for a mission.
+
+`POST /v1/scenario-injects/{recommendationId}/approval` accepts `ScenarioInjectApprovalRequest`:
+
+- `recommendationId`
+- `reviewedBy`
+- `decision`, either `Approve` or `Reject`
+- `justification`
+
+Approval creates a scenario inject only when all policy checks passed. Rejection records the recommendation as rejected. Both paths write `PlanningUpdateEvent` entries.
+
+`POST /v1/lessons-learned/capture` accepts `LessonCaptureRequest` and writes a lesson from an approved scenario inject plus an AAR note. The response includes the `LessonLearned` object and source refs back to the approved inject and evidence bundle.
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 

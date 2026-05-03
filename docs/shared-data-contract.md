@@ -465,6 +465,10 @@ Current implementation state:
 - Stores planning runs and ledgers in Redis when only `REDIS_URL` is configured.
 - Falls back to in-memory planning-run and ledger storage when neither Postgres nor Redis is configured.
 - Exposes infrastructure health for Postgres, Redis, and FalkorDB.
+- Ingests field evidence into normalized observations, observable-proxy
+  mission-state estimates, and three scenario-inject alternatives.
+- Requires explicit human approval before a scenario-inject recommendation
+  becomes an approved inject.
 - Accepts upstream `sourceRefs` in `POST /v1/coa/propose` and carries them
   into generated COAs, rehearsal scenarios, proposal responses, and agent
   trace entries.
@@ -488,6 +492,10 @@ System 3 exposes these routes to other applications:
 | `GET /v1/healthz/infrastructure` | redacted datastore reachability | no |
 | `GET /v1/mission-context/{missionId}` | resolved mission context projection | yes, `missionId` |
 | `POST /v1/mission/assignment` | local assignment update | yes, `missionId`, `soldierIds` |
+| `POST /v1/evidence/ingest` | ingest field evidence and update mission/training state | yes, `missionId` |
+| `GET /v1/mission-state/{missionId}` | fetch latest mission-state estimate | yes, `missionId` |
+| `POST /v1/scenario-injects/{recommendationId}/approval` | approve or reject a scenario-inject recommendation | yes, `recommendationId` |
+| `POST /v1/lessons-learned/capture` | capture a lesson from an approved inject and AAR note | yes, `missionId`, `approvedInjectId` |
 | `POST /v1/coa/propose` | create a planning run | yes, `missionId` |
 | `GET /v1/coa/proposals/{runId}` | fetch stored planning run | yes, `runId` |
 | `GET /v1/coa/proposals/{runId}/approval-events` | fetch COA approval ledger for a run | yes, `runId` |
@@ -495,6 +503,40 @@ System 3 exposes these routes to other applications:
 | `GET /v1/update-events` | fetch update ledger entries by object filter | yes, `objectType`, `objectId` |
 
 ### System 3 Request Payloads
+
+Field evidence ingest request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "reportedBy": "instructor.id",
+  "sourceType": "InstructorObservation",
+  "evidenceText": "Radio acknowledgement was garbled and delayed handoff slowed movement.",
+  "sourceRefs": []
+}
+```
+
+Scenario-inject approval request:
+
+```json
+{
+  "recommendationId": "scenario-rec-...",
+  "reviewedBy": "commander.id",
+  "decision": "Approve",
+  "justification": "Approved bounded inject for communications discipline."
+}
+```
+
+Lesson capture request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "approvedInjectId": "inject-...",
+  "recordedBy": "instructor.id",
+  "aarNote": "Team recovered comms discipline after confirmation checks."
+}
+```
 
 COA proposal request:
 
@@ -784,6 +826,19 @@ Redis is only a checkpoint/cache. Other projects should not treat this Redis key
 
 Current logic is deterministic and reproducible:
 
+- `POST /v1/evidence/ingest` normalizes field evidence into observations.
+- Mission-state estimates use observable proxy metrics only:
+  - `FatigueLoad`
+  - `CommunicationDegradation`
+  - `SituationalConfusion`
+  - `LeadershipStress`
+  - `TempoLoss`
+  - `SafetyMarginRisk`
+- Scenario-inject recommendations always include:
+  - `RecommendedChange`
+  - `SaferFallback`
+  - `HoldCurrentState`
+- Scenario-inject approval is blocked if any policy check failed.
 - `EnemyPatternMinerAgent` sorts mission-linked enemy patterns by confidence.
 - `ScenarioGeneratorAgent` creates three insertion variants:
   - `GroundConvoy`
@@ -841,6 +896,11 @@ The backend resolves all operational context from shared storage.
 
 System 3 creates derived objects:
 
+- `FieldEvidence`
+- `Observation`
+- `MissionStateEstimate`
+- `ScenarioInjectRecommendation`
+- `ScenarioInject`
 - `PlanningRun`
 - `AgentOutput`
 - `COA`
@@ -856,6 +916,10 @@ These are derived from source records and must include provenance. They are not 
 | --- | --- | --- | --- |
 | `GET /v1/mission-context/{missionId}` | mission context by ID | none | none |
 | `POST /v1/mission/assignment` | mission and soldier IDs | in-memory mission assignment only | `app_update_events`, `mission_assignments`, FalkorDB `ASSIGNED_TO` edge version |
+| `POST /v1/evidence/ingest` | mission context and field evidence | in-memory evidence response, latest state, recommendations, plus `app_update_events` state update | `field_evidence`, `observations`, `mission_state_estimates`, `scenario_inject_recommendations`, graph evidence/state links |
+| `GET /v1/mission-state/{missionId}` | latest in-memory mission-state estimate | none | none |
+| `POST /v1/scenario-injects/{recommendationId}/approval` | stored recommendation and policy checks | in-memory approved inject or rejection plus `app_update_events` | `scenario_injects`, approval action log, graph inject/recommendation links |
+| `POST /v1/lessons-learned/capture` | approved inject and AAR note | in-memory lesson response plus `app_update_events` | `lessons_learned`, graph lesson/inject links |
 | `POST /v1/coa/propose` | mission context, ROE, intel, patterns, terrain | Postgres planning run / agent outputs / COAs / scenarios when configured; otherwise Redis or memory checkpoint | graph edges and output version rows |
 | `GET /v1/coa/proposals/{runId}` | stored planning run | none | none |
 | `GET /v1/coa/proposals/{runId}/approval-events` | stored approval ledger by run ID | none | none |

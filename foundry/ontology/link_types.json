@@ -4,6 +4,11 @@
     {"apiName": "MissionAssignedSoldier", "from": "Mission", "to": "Soldier"},
     {"apiName": "MissionUsesROERule", "from": "Mission", "to": "ROERule"},
     {"apiName": "MissionReferencesIntelReport", "from": "Mission", "to": "IntelReport"},
+    {"apiName": "EvidenceSupportsObservation", "from": "FieldEvidence", "to": "Observation"},
+    {"apiName": "ObservationUpdatesMissionState", "from": "Observation", "to": "MissionStateEstimate"},
+    {"apiName": "RecommendationUsesStateEstimate", "from": "ScenarioInjectRecommendation", "to": "MissionStateEstimate"},
+    {"apiName": "ScenarioInjectCreatedFromRecommendation", "from": "ScenarioInject", "to": "ScenarioInjectRecommendation"},
+    {"apiName": "LessonDerivedFromScenarioInject", "from": "LessonLearned", "to": "ScenarioInject"},
     {"apiName": "COACitesROERule", "from": "COA", "to": "ROERule"},
     {"apiName": "COACitesIntelReport", "from": "COA", "to": "IntelReport"},
     {"apiName": "EnemyPatternCitesIntelReport", "from": "EnemyPattern", "to": "IntelReport"}

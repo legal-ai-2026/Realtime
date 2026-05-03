@@ -7,13 +7,17 @@ from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
 from spire_deploy.gateway.main import (
     assign_mission,
+    capture_lesson_learned,
     get_coa_approval_events,
     get_coa_proposal,
+    get_latest_mission_state,
     healthz,
+    ingest_field_evidence,
     infrastructure_healthz,
     list_update_events,
     mission_context,
     propose_coas,
+    review_scenario_inject,
     review_coa,
 )
 from spire_deploy.domain.models import (
@@ -21,8 +25,15 @@ from spire_deploy.domain.models import (
     COAApprovalRequest,
     COAProposeRequest,
     COAState,
+    EvidenceSourceType,
+    FieldEvidenceInput,
+    LessonCaptureRequest,
     MissionAssignmentRequest,
+    RecommendationKind,
+    ScenarioInjectApprovalRequest,
+    ScenarioInjectState,
     SourceRef,
+    StateDimension,
 )
 
 pytestmark = pytest.mark.usefixtures("service_api_key")
@@ -67,6 +78,50 @@ def test_mission_context_returns_soldiers_patterns_and_roe() -> None:
 def test_mission_not_found() -> None:
     with pytest.raises(HTTPException) as exc:
         mission_context("mission-missing")
+    assert exc.value.status_code == 404
+
+
+def test_field_evidence_ingest_updates_state_and_generates_bounded_options() -> None:
+    payload = ingest_field_evidence(
+        FieldEvidenceInput(
+            mission_id="mission-compound-iron",
+            reported_by="instructor.viper",
+            source_type=EvidenceSourceType.INSTRUCTOR_OBSERVATION,
+            evidence_text=(
+                "Radio acknowledgement was garbled, the team missed call windows, "
+                "and the leader delayed decision handoff after a route deviation."
+            ),
+        )
+    )
+
+    assert payload.observations
+    assert len(payload.recommendations) == 3
+    assert {recommendation.recommendation_kind for recommendation in payload.recommendations} == {
+        RecommendationKind.RECOMMENDED_CHANGE,
+        RecommendationKind.SAFER_FALLBACK,
+        RecommendationKind.HOLD_CURRENT_STATE,
+    }
+    assert all(recommendation.evidence_bundle.source_refs for recommendation in payload.recommendations)
+    assert all(check.name != "read_minds" for recommendation in payload.recommendations for check in recommendation.evidence_bundle.policy_checks)
+    dimensions = {metric.dimension for metric in payload.state_estimate.metrics}
+    assert StateDimension.COMMUNICATION_DEGRADATION in dimensions
+
+    latest = get_latest_mission_state("mission-compound-iron")
+    assert latest.state_estimate_id == payload.state_estimate.state_estimate_id
+    update_events = list_update_events(object_type="MissionStateEstimate", object_id=latest.state_estimate_id)
+    assert update_events[-1].payload["recommendations"] == 3
+
+
+def test_field_evidence_ingest_returns_404_for_missing_mission() -> None:
+    with pytest.raises(HTTPException) as exc:
+        ingest_field_evidence(
+            FieldEvidenceInput(
+                mission_id="mission-missing",
+                reported_by="instructor.viper",
+                source_type=EvidenceSourceType.SITREP,
+                evidence_text="Radio acknowledgement was garbled.",
+            )
+        )
     assert exc.value.status_code == 404
 
 
@@ -228,6 +283,72 @@ def test_approval_and_update_event_endpoints_return_ledgers() -> None:
     assert approval_events[-1].source_refs
     assert update_events[-1].object_id == target_coa.coa_id
     assert update_events[-1].payload["afterState"] == COAState.APPROVED.value
+
+
+def test_scenario_inject_approval_and_lesson_capture_close_training_loop() -> None:
+    ingest = ingest_field_evidence(
+        FieldEvidenceInput(
+            mission_id="mission-compound-iron",
+            reported_by="instructor.viper",
+            source_type=EvidenceSourceType.INSTRUCTOR_OBSERVATION,
+            evidence_text="Comms were garbled and delayed decision handoff slowed movement.",
+        )
+    )
+    recommendation = next(
+        item for item in ingest.recommendations if item.recommendation_kind == RecommendationKind.RECOMMENDED_CHANGE
+    )
+
+    approval = review_scenario_inject(
+        recommendation.recommendation_id,
+        ScenarioInjectApprovalRequest(
+            recommendation_id=recommendation.recommendation_id,
+            reviewed_by="commander.viper",
+            decision=COAApprovalDecision.APPROVE,
+            justification="Approved bounded training inject.",
+        ),
+    )
+
+    assert approval.inject_id is not None
+    assert approval.recommendation.state == ScenarioInjectState.APPROVED
+    update_events = list_update_events(object_type="ScenarioInject", object_id=approval.inject_id)
+    assert update_events[-1].payload["recommendationId"] == recommendation.recommendation_id
+
+    lesson = capture_lesson_learned(
+        LessonCaptureRequest(
+            mission_id="mission-compound-iron",
+            approved_inject_id=approval.inject_id,
+            recorded_by="instructor.viper",
+            aar_note="Team recovered comms discipline after explicit confirmation checks.",
+        )
+    )
+
+    assert lesson.lesson.source_event_id == approval.inject_id
+    assert lesson.source_refs
+    lesson_events = list_update_events(object_type="LessonLearned", object_id=lesson.lesson.lesson_id)
+    assert lesson_events[-1].payload["approvedInjectId"] == approval.inject_id
+
+
+def test_scenario_inject_approval_rejects_mismatched_recommendation_id() -> None:
+    ingest = ingest_field_evidence(
+        FieldEvidenceInput(
+            mission_id="mission-compound-iron",
+            reported_by="instructor.viper",
+            source_type=EvidenceSourceType.SITREP,
+            evidence_text="Comms were delayed.",
+        )
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        review_scenario_inject(
+            ingest.recommendations[0].recommendation_id,
+            ScenarioInjectApprovalRequest(
+                recommendation_id="scenario-rec-mismatch",
+                reviewed_by="commander.viper",
+                decision=COAApprovalDecision.APPROVE,
+                justification="mismatch should fail",
+            ),
+        )
+    assert exc.value.status_code == 400
 
 
 def test_approval_event_endpoint_returns_404_for_missing_run() -> None:

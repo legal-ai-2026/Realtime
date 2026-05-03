@@ -12,7 +12,13 @@ import pytest
 def test_foundry_specs_are_json_and_reference_expected_actions() -> None:
     action_specs = json.loads(Path("foundry/ontology/action_types.json").read_text(encoding="utf-8"))
     actions = {action["apiName"] for action in action_specs["actionTypes"]}
-    assert {"GenerateRehearsalScenario", "ProposeCOA", "ExtractLessonsLearned"}.issubset(actions)
+    assert {
+        "GenerateRehearsalScenario",
+        "IngestFieldEvidence",
+        "ApproveScenarioInject",
+        "ProposeCOA",
+        "ExtractLessonsLearned",
+    }.issubset(actions)
     for path in Path("foundry").rglob("*.json"):
         json.loads(path.read_text(encoding="utf-8"))
 

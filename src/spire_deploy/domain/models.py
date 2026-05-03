@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -56,6 +57,66 @@ class InsertionOption(StrEnum):
     WATERBORNE = "Waterborne"
 
 
+class EvidenceSourceType(StrEnum):
+    VOICE_NOTE = "VoiceNote"
+    SITREP = "SITREP"
+    AAR_NOTE = "AARNote"
+    CHECKLIST = "Checklist"
+    TELEMETRY = "Telemetry"
+    WEATHER = "Weather"
+    INSTRUCTOR_OBSERVATION = "InstructorObservation"
+
+
+class ObservationType(StrEnum):
+    COMMUNICATIONS = "Communications"
+    NAVIGATION = "Navigation"
+    FATIGUE = "Fatigue"
+    LEADERSHIP = "Leadership"
+    TEMPO = "Tempo"
+    SAFETY = "Safety"
+    WEATHER = "Weather"
+    TASK_PERFORMANCE = "TaskPerformance"
+
+
+class StateDimension(StrEnum):
+    FATIGUE_LOAD = "FatigueLoad"
+    COMMUNICATION_DEGRADATION = "CommunicationDegradation"
+    SITUATIONAL_CONFUSION = "SituationalConfusion"
+    LEADERSHIP_STRESS = "LeadershipStress"
+    TEMPO_LOSS = "TempoLoss"
+    SAFETY_MARGIN_RISK = "SafetyMarginRisk"
+
+
+class ScenarioFamily(StrEnum):
+    COMMUNICATIONS_LOSS = "CommunicationsLoss"
+    MISLEADING_INTELLIGENCE = "MisleadingIntelligence"
+    DEGRADED_MOBILITY = "DegradedMobility"
+    WEATHER_DETERIORATION = "WeatherDeterioration"
+    TIME_COMPRESSION = "TimeCompression"
+    CASUALTY_FRICTION = "CasualtyFriction"
+    ROLE_AMBIGUITY = "RoleAmbiguity"
+    LOGISTICS_SHORTFALL = "LogisticsShortfall"
+    HOLD_CURRENT_STATE = "HoldCurrentState"
+
+
+class RecommendationKind(StrEnum):
+    RECOMMENDED_CHANGE = "RecommendedChange"
+    SAFER_FALLBACK = "SaferFallback"
+    HOLD_CURRENT_STATE = "HoldCurrentState"
+
+
+class ScenarioInjectState(StrEnum):
+    PROPOSED = "Proposed"
+    APPROVED = "Approved"
+    REJECTED = "Rejected"
+    DEFERRED = "Deferred"
+
+
+class COAApprovalDecision(StrEnum):
+    APPROVE = "Approve"
+    REJECT = "Reject"
+
+
 class SourceRef(System3Model):
     source_system: str = Field(min_length=1)
     object_type: str = Field(min_length=1)
@@ -66,6 +127,113 @@ class SourceRef(System3Model):
     record_hash: str | None = None
     source_hash: str | None = None
     field_path: str | None = None
+
+
+class PolicyCheck(System3Model):
+    name: str = Field(min_length=1)
+    passed: bool
+    detail: str = Field(min_length=1)
+
+
+class FieldEvidenceInput(System3Model):
+    mission_id: str
+    reported_by: str = Field(min_length=1)
+    evidence_text: str = Field(min_length=1, max_length=20_000)
+    source_type: EvidenceSourceType
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class Observation(System3Model):
+    observation_id: str = Field(default_factory=lambda: f"observation-{uuid4()}")
+    mission_id: str
+    observation_type: ObservationType
+    summary: str = Field(min_length=1)
+    confidence: float = Field(ge=0, le=1)
+    source_refs: list[SourceRef] = Field(min_length=1)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class StateMetric(System3Model):
+    dimension: StateDimension
+    score: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
+    rationale: str = Field(min_length=1)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+
+
+class MissionStateEstimate(System3Model):
+    state_estimate_id: str = Field(default_factory=lambda: f"state-estimate-{uuid4()}")
+    mission_id: str
+    produced_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    metrics: list[StateMetric] = Field(min_length=1)
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class EvidenceBundle(System3Model):
+    observation_ids: list[str] = Field(min_length=1)
+    state_estimate_id: str
+    source_refs: list[SourceRef] = Field(min_length=1)
+    uncertainty: float = Field(ge=0, le=1)
+    policy_checks: list[PolicyCheck] = Field(min_length=1)
+
+
+class ScenarioInjectRecommendation(System3Model):
+    recommendation_id: str = Field(default_factory=lambda: f"scenario-rec-{uuid4()}")
+    mission_id: str
+    title: str = Field(min_length=1)
+    scenario_family: ScenarioFamily
+    recommendation_kind: RecommendationKind
+    training_objective: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    expected_learning_value: float = Field(ge=0, le=1)
+    safety_risk: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
+    state: ScenarioInjectState = ScenarioInjectState.PROPOSED
+    evidence_bundle: EvidenceBundle
+    source_refs: list[SourceRef] = Field(min_length=1)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+    @model_validator(mode="after")
+    def proposed_injects_need_passing_policy_checks(self) -> "ScenarioInjectRecommendation":
+        if self.state == ScenarioInjectState.APPROVED:
+            failed = [check.name for check in self.evidence_bundle.policy_checks if not check.passed]
+            if failed:
+                raise ValueError(f"approved scenario inject has failed policy checks: {', '.join(failed)}")
+        return self
+
+
+class EvidenceIngestResponse(System3Model):
+    evidence_id: str
+    mission_id: str
+    observations: list[Observation]
+    state_estimate: MissionStateEstimate
+    recommendations: list[ScenarioInjectRecommendation]
+
+
+class ScenarioInjectApprovalRequest(System3Model):
+    recommendation_id: str
+    reviewed_by: str = Field(min_length=1)
+    decision: COAApprovalDecision
+    justification: str = Field(min_length=1)
+
+
+class ScenarioInjectApprovalResponse(System3Model):
+    inject_id: str | None = None
+    recommendation: ScenarioInjectRecommendation
+    reviewed_by: str
+    decision: COAApprovalDecision
+    justification: str
+
+
+class LessonCaptureRequest(System3Model):
+    mission_id: str
+    approved_inject_id: str
+    recorded_by: str = Field(min_length=1)
+    aar_note: str = Field(min_length=1, max_length=20_000)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
 class Soldier(System3Model):
@@ -200,6 +368,11 @@ class LessonLearned(System3Model):
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
+class LessonCaptureResponse(System3Model):
+    lesson: LessonLearned
+    source_refs: list[SourceRef]
+
+
 class MissionContextResponse(System3Model):
     mission: Mission
     unit: Unit
@@ -222,11 +395,6 @@ class COAProposeRequest(System3Model):
     requested_by: str
     include_rehearsal_scenarios: bool = True
     source_refs: list[SourceRef] = Field(default_factory=list)
-
-
-class COAApprovalDecision(StrEnum):
-    APPROVE = "Approve"
-    REJECT = "Reject"
 
 
 class COAApprovalRequest(System3Model):
