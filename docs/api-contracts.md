@@ -17,9 +17,19 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `GET /v1/mission-context/{missionId}`
 - `POST /v1/mission/assignment`
 - `POST /v1/evidence/ingest`
+- `GET /v1/evidence/{evidenceId}`
+- `GET /v1/evidence/{evidenceId}/ingest`
 - `GET /v1/mission-state/{missionId}`
+- `GET /v1/missions/{missionId}/dashboard`
+- `GET /v1/missions/{missionId}/observations`
+- `GET /v1/missions/{missionId}/state-estimates`
+- `GET /v1/missions/{missionId}/recommendations`
+- `GET /v1/scenario-injects/{injectId}`
+- `GET /v1/missions/{missionId}/scenario-injects`
 - `POST /v1/scenario-injects/{recommendationId}/approval`
 - `POST /v1/lessons-learned/capture`
+- `GET /v1/lessons/{lessonId}`
+- `GET /v1/missions/{missionId}/lessons`
 - `POST /v1/coa/propose`
 - `GET /v1/coa/proposals/{runId}`
 - `GET /v1/coa/proposals/{runId}/approval-events`
@@ -40,6 +50,19 @@ The state estimate uses observable evidence only. It does not model or claim dir
 
 `GET /v1/mission-state/{missionId}` returns the latest stored `MissionStateEstimate` for a mission.
 
+Mission-state read endpoints:
+
+- `GET /v1/evidence/{evidenceId}` returns the durable `FieldEvidence` record.
+- `GET /v1/evidence/{evidenceId}/ingest` returns the immutable ingest response originally produced for that evidence.
+- `GET /v1/missions/{missionId}/dashboard` returns mission context, latest state, observations, state history, recommendations, approved injects, and lessons in one frontend-ready payload.
+- `GET /v1/missions/{missionId}/observations?limit=100` returns normalized observations.
+- `GET /v1/missions/{missionId}/state-estimates?limit=100` returns state-estimate history.
+- `GET /v1/missions/{missionId}/recommendations?limit=100` returns current recommendation state.
+- `GET /v1/scenario-injects/{injectId}` returns an approved scenario-inject payload.
+- `GET /v1/missions/{missionId}/scenario-injects?limit=100` returns approved scenario injects for a mission.
+- `GET /v1/lessons/{lessonId}` returns one captured lesson response.
+- `GET /v1/missions/{missionId}/lessons?limit=100` returns mission lessons.
+
 `POST /v1/scenario-injects/{recommendationId}/approval` accepts `ScenarioInjectApprovalRequest`:
 
 - `recommendationId`
@@ -50,6 +73,8 @@ The state estimate uses observable evidence only. It does not model or claim dir
 Approval creates a scenario inject only when all policy checks passed. Rejection records the recommendation as rejected. Both paths write `PlanningUpdateEvent` entries.
 
 `POST /v1/lessons-learned/capture` accepts `LessonCaptureRequest` and writes a lesson from an approved scenario inject plus an AAR note. The response includes the `LessonLearned` object and source refs back to the approved inject and evidence bundle.
+
+When `DATABASE_URL` is configured, field evidence, ingest snapshots, observations, state estimates, recommendations, approved injects, and lessons are persisted in Postgres. Without it, mission-state records remain in memory for local demos and tests.
 
 `POST /v1/coa/propose` accepts `COAProposeRequest` and returns `COAProposalResponse`:
 

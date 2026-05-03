@@ -10,7 +10,7 @@ The Python package lives in `src/spire_deploy/`.
 - `domain/repository.py` loads deterministic synthetic fixtures.
 - `infra/health.py` checks configured external datastore reachability without exposing credentials.
 - `logic/local_stubs.py` contains deterministic logic helpers used by local agents and tests.
-- `logic/mission_state.py` implements the evidence-to-state loop: field evidence normalization, observable-proxy state estimation, scenario-inject recommendation alternatives, approved-inject memory, and lesson capture.
+- `logic/mission_state.py` implements the evidence-to-state loop and storage boundary: field evidence normalization, observable-proxy state estimation, scenario-inject recommendation alternatives, immutable ingest snapshots, approved-inject records, and lesson capture. When `DATABASE_URL` is configured, these mission-state records are persisted in Postgres.
 - `gateway/main.py` exposes the local API.
 - `gateway/auth.py` enforces the local service API key from `SYSTEM3_API_KEY`.
 - `cross_service/webhooks.py` implements outbound webhook delivery with idempotency keys, timeouts, and 5xx retry behavior.

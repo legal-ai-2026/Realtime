@@ -20,27 +20,33 @@ from ..domain.models import (
     COAProposeRequest,
     COAState,
     EvidenceIngestResponse,
+    FieldEvidence,
     FieldEvidenceInput,
     LessonCaptureRequest,
     LessonCaptureResponse,
     MissionAssignmentRequest,
+    MissionContextResponse,
+    MissionDashboardResponse,
     MissionStateEstimate,
+    Observation,
     ROEStatus,
     ScenarioInjectApprovalRequest,
     ScenarioInjectApprovalResponse,
+    ScenarioInjectRecommendation,
     ScenarioInjectState,
 )
 from ..domain.repository import SyntheticRepository
 from ..config import load_settings
 from ..infra import InfrastructureCheck, infrastructure_health
-from ..logic import MissionStateMemoryStore, capture_lesson, process_field_evidence
+from ..logic import build_mission_state_store, capture_lesson, field_evidence_from_request, process_field_evidence
 from .auth import require_service_auth
 
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
+settings = load_settings()
 repository = SyntheticRepository()
 planning_orchestrator = PlanningOrchestrator(repository)
-planning_run_store = build_planning_run_store(load_settings())
-mission_state_store = MissionStateMemoryStore()
+planning_run_store = build_planning_run_store(settings)
+mission_state_store = build_mission_state_store(settings)
 
 
 @app.get("/v1/healthz")
@@ -55,10 +61,7 @@ def infrastructure_healthz() -> list[InfrastructureCheck]:
 
 @app.get("/v1/mission-context/{mission_id}", dependencies=[Depends(require_service_auth)])
 def mission_context(mission_id: str):
-    context = repository.mission_context(mission_id)
-    if context is None:
-        raise HTTPException(status_code=404, detail="mission not found")
-    return context
+    return _mission_context_or_404(mission_id)
 
 
 @app.post("/v1/mission/assignment", dependencies=[Depends(require_service_auth)])
@@ -77,7 +80,9 @@ def ingest_field_evidence(request: FieldEvidenceInput) -> EvidenceIngestResponse
     context = repository.mission_context(request.mission_id)
     if context is None:
         raise HTTPException(status_code=404, detail="mission not found")
-    response = mission_state_store.save_ingest(process_field_evidence(request, context))
+    response = process_field_evidence(request, context)
+    evidence = field_evidence_from_request(request, response.evidence_id)
+    response = mission_state_store.save_ingest(evidence, response)
     planning_run_store.append_update_event(
         PlanningUpdateEvent(
             actor_id=request.reported_by,
@@ -107,6 +112,140 @@ def get_latest_mission_state(mission_id: str) -> MissionStateEstimate:
     if state is None:
         raise HTTPException(status_code=404, detail="mission state not found")
     return state
+
+
+@app.get(
+    "/v1/evidence/{evidence_id}",
+    response_model=FieldEvidence,
+    dependencies=[Depends(require_service_auth)],
+)
+def get_field_evidence(evidence_id: str) -> FieldEvidence:
+    evidence = mission_state_store.get_evidence(evidence_id)
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="field evidence not found")
+    return evidence
+
+
+@app.get(
+    "/v1/evidence/{evidence_id}/ingest",
+    response_model=EvidenceIngestResponse,
+    dependencies=[Depends(require_service_auth)],
+)
+def get_evidence_ingest(evidence_id: str) -> EvidenceIngestResponse:
+    ingest = mission_state_store.get_ingest(evidence_id)
+    if ingest is None:
+        raise HTTPException(status_code=404, detail="evidence ingest not found")
+    return ingest
+
+
+@app.get(
+    "/v1/missions/{mission_id}/observations",
+    response_model=list[Observation],
+    dependencies=[Depends(require_service_auth)],
+)
+def list_mission_observations(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[Observation]:
+    _mission_context_or_404(mission_id)
+    return mission_state_store.list_observations(mission_id, limit=limit)
+
+
+@app.get(
+    "/v1/missions/{mission_id}/state-estimates",
+    response_model=list[MissionStateEstimate],
+    dependencies=[Depends(require_service_auth)],
+)
+def list_mission_state_estimates(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[MissionStateEstimate]:
+    _mission_context_or_404(mission_id)
+    return mission_state_store.list_state_estimates(mission_id, limit=limit)
+
+
+@app.get(
+    "/v1/missions/{mission_id}/recommendations",
+    response_model=list[ScenarioInjectRecommendation],
+    dependencies=[Depends(require_service_auth)],
+)
+def list_mission_recommendations(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[ScenarioInjectRecommendation]:
+    _mission_context_or_404(mission_id)
+    return mission_state_store.list_recommendations(mission_id, limit=limit)
+
+
+@app.get(
+    "/v1/scenario-injects/{inject_id}",
+    response_model=ScenarioInjectRecommendation,
+    dependencies=[Depends(require_service_auth)],
+)
+def get_scenario_inject(inject_id: str) -> ScenarioInjectRecommendation:
+    inject = mission_state_store.get_approved_inject(inject_id)
+    if inject is None:
+        raise HTTPException(status_code=404, detail="scenario inject not found")
+    return inject
+
+
+@app.get(
+    "/v1/missions/{mission_id}/scenario-injects",
+    response_model=list[ScenarioInjectRecommendation],
+    dependencies=[Depends(require_service_auth)],
+)
+def list_mission_scenario_injects(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[ScenarioInjectRecommendation]:
+    _mission_context_or_404(mission_id)
+    return mission_state_store.list_scenario_injects(mission_id, limit=limit)
+
+
+@app.get(
+    "/v1/lessons/{lesson_id}",
+    response_model=LessonCaptureResponse,
+    dependencies=[Depends(require_service_auth)],
+)
+def get_lesson(lesson_id: str) -> LessonCaptureResponse:
+    lesson = mission_state_store.get_lesson(lesson_id)
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="lesson not found")
+    return lesson
+
+
+@app.get(
+    "/v1/missions/{mission_id}/lessons",
+    response_model=list[LessonCaptureResponse],
+    dependencies=[Depends(require_service_auth)],
+)
+def list_mission_lessons(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[LessonCaptureResponse]:
+    _mission_context_or_404(mission_id)
+    return mission_state_store.list_lessons(mission_id, limit=limit)
+
+
+@app.get(
+    "/v1/missions/{mission_id}/dashboard",
+    response_model=MissionDashboardResponse,
+    dependencies=[Depends(require_service_auth)],
+)
+def mission_dashboard(
+    mission_id: str,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> MissionDashboardResponse:
+    context = _mission_context_or_404(mission_id)
+    return MissionDashboardResponse(
+        mission_context=context,
+        latest_state=mission_state_store.latest_state(mission_id),
+        observations=mission_state_store.list_observations(mission_id, limit=limit),
+        state_history=mission_state_store.list_state_estimates(mission_id, limit=limit),
+        recommendations=mission_state_store.list_recommendations(mission_id, limit=limit),
+        approved_injects=mission_state_store.list_scenario_injects(mission_id, limit=limit),
+        lessons=mission_state_store.list_lessons(mission_id, limit=limit),
+    )
 
 
 @app.post("/v1/coa/propose", response_model=COAProposalResponse, dependencies=[Depends(require_service_auth)])
@@ -291,3 +430,10 @@ def capture_lesson_learned(request: LessonCaptureRequest) -> LessonCaptureRespon
         )
     )
     return response
+
+
+def _mission_context_or_404(mission_id: str) -> MissionContextResponse:
+    context = repository.mission_context(mission_id)
+    if context is None:
+        raise HTTPException(status_code=404, detail="mission not found")
+    return context

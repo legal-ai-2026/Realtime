@@ -145,6 +145,17 @@ class FieldEvidenceInput(System3Model):
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
+class FieldEvidence(System3Model):
+    evidence_id: str
+    mission_id: str
+    reported_by: str = Field(min_length=1)
+    evidence_text: str = Field(min_length=1, max_length=20_000)
+    source_type: EvidenceSourceType
+    observed_at: datetime
+    source_refs: list[SourceRef] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
 class Observation(System3Model):
     observation_id: str = Field(default_factory=lambda: f"observation-{uuid4()}")
     mission_id: str
@@ -381,6 +392,16 @@ class MissionContextResponse(System3Model):
     enemy_patterns: list[EnemyPattern]
     roe_rules: list[ROERule]
     terrain_features: list[TerrainFeature] = Field(default_factory=list)
+
+
+class MissionDashboardResponse(System3Model):
+    mission_context: MissionContextResponse
+    latest_state: MissionStateEstimate | None = None
+    observations: list[Observation] = Field(default_factory=list)
+    state_history: list[MissionStateEstimate] = Field(default_factory=list)
+    recommendations: list[ScenarioInjectRecommendation] = Field(default_factory=list)
+    approved_injects: list[ScenarioInjectRecommendation] = Field(default_factory=list)
+    lessons: list[LessonCaptureResponse] = Field(default_factory=list)
 
 
 class MissionAssignmentRequest(System3Model):

@@ -10,11 +10,21 @@ from spire_deploy.gateway.main import (
     capture_lesson_learned,
     get_coa_approval_events,
     get_coa_proposal,
+    get_evidence_ingest,
+    get_field_evidence,
     get_latest_mission_state,
+    get_lesson,
+    get_scenario_inject,
     healthz,
     ingest_field_evidence,
     infrastructure_healthz,
+    list_mission_lessons,
+    list_mission_observations,
+    list_mission_recommendations,
+    list_mission_scenario_injects,
+    list_mission_state_estimates,
     list_update_events,
+    mission_dashboard,
     mission_context,
     propose_coas,
     review_scenario_inject,
@@ -112,6 +122,73 @@ def test_field_evidence_ingest_updates_state_and_generates_bounded_options() -> 
     assert update_events[-1].payload["recommendations"] == 3
 
 
+def test_mission_state_read_endpoints_return_persisted_loop() -> None:
+    ingest = ingest_field_evidence(
+        FieldEvidenceInput(
+            mission_id="mission-compound-iron",
+            reported_by="instructor.viper",
+            source_type=EvidenceSourceType.INSTRUCTOR_OBSERVATION,
+            evidence_text="Radio acknowledgement was garbled and delayed decision handoff slowed movement.",
+        )
+    )
+
+    evidence = get_field_evidence(ingest.evidence_id)
+    ingest_lookup = get_evidence_ingest(ingest.evidence_id)
+    observations = list_mission_observations("mission-compound-iron")
+    states = list_mission_state_estimates("mission-compound-iron")
+    recommendations = list_mission_recommendations("mission-compound-iron")
+
+    assert evidence.evidence_id == ingest.evidence_id
+    assert ingest_lookup.state_estimate.state_estimate_id == ingest.state_estimate.state_estimate_id
+    assert {observation.observation_id for observation in ingest.observations}.issubset(
+        {observation.observation_id for observation in observations}
+    )
+    assert ingest.state_estimate.state_estimate_id in {state.state_estimate_id for state in states}
+    assert {recommendation.recommendation_id for recommendation in ingest.recommendations}.issubset(
+        {recommendation.recommendation_id for recommendation in recommendations}
+    )
+
+    recommendation = next(
+        item for item in ingest.recommendations if item.recommendation_kind == RecommendationKind.RECOMMENDED_CHANGE
+    )
+    approval = review_scenario_inject(
+        recommendation.recommendation_id,
+        ScenarioInjectApprovalRequest(
+            recommendation_id=recommendation.recommendation_id,
+            reviewed_by="commander.viper",
+            decision=COAApprovalDecision.APPROVE,
+            justification="Approved bounded training inject.",
+        ),
+    )
+    assert approval.inject_id is not None
+
+    inject = get_scenario_inject(approval.inject_id)
+    injects = list_mission_scenario_injects("mission-compound-iron")
+    assert inject.recommendation_id == recommendation.recommendation_id
+    assert approval.inject_id in {
+        event.object_id for event in list_update_events(object_type="ScenarioInject", object_id=approval.inject_id)
+    }
+    assert recommendation.recommendation_id in {item.recommendation_id for item in injects}
+
+    lesson = capture_lesson_learned(
+        LessonCaptureRequest(
+            mission_id="mission-compound-iron",
+            approved_inject_id=approval.inject_id,
+            recorded_by="instructor.viper",
+            aar_note="Team recovered comms discipline after explicit confirmation checks.",
+        )
+    )
+    fetched_lesson = get_lesson(lesson.lesson.lesson_id)
+    lessons = list_mission_lessons("mission-compound-iron")
+    dashboard = mission_dashboard("mission-compound-iron")
+
+    assert fetched_lesson.lesson.lesson_id == lesson.lesson.lesson_id
+    assert lesson.lesson.lesson_id in {item.lesson.lesson_id for item in lessons}
+    assert dashboard.latest_state is not None
+    assert dashboard.latest_state.state_estimate_id == get_latest_mission_state("mission-compound-iron").state_estimate_id
+    assert lesson.lesson.lesson_id in {item.lesson.lesson_id for item in dashboard.lessons}
+
+
 def test_field_evidence_ingest_returns_404_for_missing_mission() -> None:
     with pytest.raises(HTTPException) as exc:
         ingest_field_evidence(
@@ -122,6 +199,13 @@ def test_field_evidence_ingest_returns_404_for_missing_mission() -> None:
                 evidence_text="Radio acknowledgement was garbled.",
             )
         )
+    assert exc.value.status_code == 404
+
+
+def test_mission_scoped_read_endpoint_returns_404_for_missing_mission() -> None:
+    with pytest.raises(HTTPException) as exc:
+        list_mission_observations("mission-missing")
+
     assert exc.value.status_code == 404
 
 

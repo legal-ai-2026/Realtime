@@ -34,7 +34,7 @@ PGVECTOR_ENABLED=true
 ```
 
 Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. Without `DATABASE_URL`, planning runs use Redis when `REDIS_URL` is configured and otherwise fall back to in-memory storage.
-When `DATABASE_URL` is configured, planning runs, generated agent outputs, COAs, rehearsal scenarios, approval events, and update events are persisted in Postgres. If both `DATABASE_URL` and `REDIS_URL` are configured, Postgres is the durable store and Redis is used as a best-effort cache/checkpoint.
+When `DATABASE_URL` is configured, planning runs, generated agent outputs, COAs, rehearsal scenarios, mission-state evidence, state estimates, recommendations, approved injects, lessons, approval events, and update events are persisted in Postgres. If both `DATABASE_URL` and `REDIS_URL` are configured, Postgres is the durable store and Redis is used as a best-effort cache/checkpoint for planning runs.
 
 For frontend integration, use [docs/frontend-integration.md](docs/frontend-integration.md). For cross-application data sharing, stable IDs, provenance, and drift tracking, use [docs/shared-data-contract.md](docs/shared-data-contract.md).
 
@@ -49,6 +49,7 @@ The mission/training-state loop keeps raw evidence, inferred state, generated op
 - The recommendation generator returns a recommended change, a safer fallback, and a hold-current-state option, each with an evidence bundle and policy checks.
 - `POST /v1/scenario-injects/{recommendationId}/approval` is the human approval boundary for scenario injects.
 - `POST /v1/lessons-learned/capture` records the post-action lesson from an approved inject and AAR note.
+- Frontends can hydrate the whole loop through `GET /v1/missions/{missionId}/dashboard` or fetch specific evidence, observations, state history, recommendations, injects, and lessons through mission-scoped read endpoints.
 
 COA proposal runs through an explicit local agent workflow:
 

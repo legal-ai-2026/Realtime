@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
+from typing import Any, Callable, TypeVar
 from uuid import uuid4
 
+from ..config import InfrastructureSettings
 from ..domain.models import (
-    COAApprovalDecision,
     ClassificationMarking,
     EvidenceBundle,
+    FieldEvidence,
     EvidenceIngestResponse,
     FieldEvidenceInput,
     LessonCaptureRequest,
@@ -29,22 +32,118 @@ from ..domain.models import (
 )
 from ..domain.provenance import dedupe_source_refs, synthetic_ref
 
+T = TypeVar("T")
+ConnectionFactory = Callable[[], Any]
 
-class MissionStateMemoryStore:
+
+class MissionStateStore:
+    def save_ingest(self, evidence: FieldEvidence, response: EvidenceIngestResponse) -> EvidenceIngestResponse:
+        raise NotImplementedError
+
+    def get_evidence(self, evidence_id: str) -> FieldEvidence | None:
+        raise NotImplementedError
+
+    def get_ingest(self, evidence_id: str) -> EvidenceIngestResponse | None:
+        raise NotImplementedError
+
+    def list_observations(self, mission_id: str, limit: int = 100) -> list[Observation]:
+        raise NotImplementedError
+
+    def latest_state(self, mission_id: str) -> MissionStateEstimate | None:
+        raise NotImplementedError
+
+    def list_state_estimates(self, mission_id: str, limit: int = 100) -> list[MissionStateEstimate]:
+        raise NotImplementedError
+
+    def get_recommendation(self, recommendation_id: str) -> ScenarioInjectRecommendation | None:
+        raise NotImplementedError
+
+    def list_recommendations(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        raise NotImplementedError
+
+    def store_recommendation(
+        self,
+        recommendation: ScenarioInjectRecommendation,
+    ) -> ScenarioInjectRecommendation:
+        raise NotImplementedError
+
+    def store_approved_inject(
+        self,
+        inject_id: str,
+        recommendation: ScenarioInjectRecommendation,
+    ) -> ScenarioInjectRecommendation:
+        raise NotImplementedError
+
+    def get_approved_inject(self, inject_id: str) -> ScenarioInjectRecommendation | None:
+        raise NotImplementedError
+
+    def list_scenario_injects(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        raise NotImplementedError
+
+    def store_lesson(self, response: LessonCaptureResponse) -> LessonCaptureResponse:
+        raise NotImplementedError
+
+    def get_lesson(self, lesson_id: str) -> LessonCaptureResponse | None:
+        raise NotImplementedError
+
+    def list_lessons(self, mission_id: str, limit: int = 100) -> list[LessonCaptureResponse]:
+        raise NotImplementedError
+
+
+class MissionStateMemoryStore(MissionStateStore):
     def __init__(self) -> None:
+        self._evidence: dict[str, FieldEvidence] = {}
         self._ingests: dict[str, EvidenceIngestResponse] = {}
+        self._observations_by_mission: dict[str, list[Observation]] = {}
+        self._state_history_by_mission: dict[str, list[MissionStateEstimate]] = {}
         self._latest_state_by_mission: dict[str, MissionStateEstimate] = {}
         self._recommendations: dict[str, ScenarioInjectRecommendation] = {}
+        self._recommendations_by_mission: dict[str, list[str]] = {}
         self._approved_injects: dict[str, ScenarioInjectRecommendation] = {}
+        self._approved_injects_by_mission: dict[str, list[str]] = {}
         self._lessons: dict[str, LessonCaptureResponse] = {}
+        self._lessons_by_mission: dict[str, list[str]] = {}
 
-    def save_ingest(self, response: EvidenceIngestResponse) -> EvidenceIngestResponse:
+    def save_ingest(self, evidence: FieldEvidence, response: EvidenceIngestResponse) -> EvidenceIngestResponse:
+        self._evidence[evidence.evidence_id] = evidence.model_copy(deep=True)
         stored = response.model_copy(deep=True)
         self._ingests[stored.evidence_id] = stored
+        observations = self._observations_by_mission.setdefault(stored.mission_id, [])
+        for observation in stored.observations:
+            _replace_or_append(
+                observations,
+                observation.model_copy(deep=True),
+                lambda item: item.observation_id == observation.observation_id,
+            )
         self._latest_state_by_mission[stored.mission_id] = stored.state_estimate
+        states = self._state_history_by_mission.setdefault(stored.mission_id, [])
+        _replace_or_append(
+            states,
+            stored.state_estimate.model_copy(deep=True),
+            lambda item: item.state_estimate_id == stored.state_estimate.state_estimate_id,
+        )
         for recommendation in stored.recommendations:
             self._recommendations[recommendation.recommendation_id] = recommendation
+            ids = self._recommendations_by_mission.setdefault(recommendation.mission_id, [])
+            if recommendation.recommendation_id not in ids:
+                ids.append(recommendation.recommendation_id)
         return stored.model_copy(deep=True)
+
+    def get_evidence(self, evidence_id: str) -> FieldEvidence | None:
+        evidence = self._evidence.get(evidence_id)
+        if evidence is None:
+            return None
+        return evidence.model_copy(deep=True)
+
+    def get_ingest(self, evidence_id: str) -> EvidenceIngestResponse | None:
+        ingest = self._ingests.get(evidence_id)
+        if ingest is None:
+            return None
+        return ingest.model_copy(deep=True)
+
+    def list_observations(self, mission_id: str, limit: int = 100) -> list[Observation]:
+        observations = self._observations_by_mission.get(mission_id, [])
+        return [observation.model_copy(deep=True) for observation in observations[-_normalize_limit(limit) :]]
 
     def latest_state(self, mission_id: str) -> MissionStateEstimate | None:
         state = self._latest_state_by_mission.get(mission_id)
@@ -52,11 +151,23 @@ class MissionStateMemoryStore:
             return None
         return state.model_copy(deep=True)
 
+    def list_state_estimates(self, mission_id: str, limit: int = 100) -> list[MissionStateEstimate]:
+        states = self._state_history_by_mission.get(mission_id, [])
+        return [state.model_copy(deep=True) for state in states[-_normalize_limit(limit) :]]
+
     def get_recommendation(self, recommendation_id: str) -> ScenarioInjectRecommendation | None:
         recommendation = self._recommendations.get(recommendation_id)
         if recommendation is None:
             return None
         return recommendation.model_copy(deep=True)
+
+    def list_recommendations(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        ids = self._recommendations_by_mission.get(mission_id, [])
+        return [
+            self._recommendations[recommendation_id].model_copy(deep=True)
+            for recommendation_id in ids[-_normalize_limit(limit) :]
+            if recommendation_id in self._recommendations
+        ]
 
     def store_recommendation(
         self,
@@ -64,6 +175,9 @@ class MissionStateMemoryStore:
     ) -> ScenarioInjectRecommendation:
         stored = recommendation.model_copy(deep=True)
         self._recommendations[stored.recommendation_id] = stored
+        ids = self._recommendations_by_mission.setdefault(stored.mission_id, [])
+        if stored.recommendation_id not in ids:
+            ids.append(stored.recommendation_id)
         return stored.model_copy(deep=True)
 
     def store_approved_inject(
@@ -73,6 +187,9 @@ class MissionStateMemoryStore:
     ) -> ScenarioInjectRecommendation:
         stored = recommendation.model_copy(deep=True)
         self._approved_injects[inject_id] = stored
+        ids = self._approved_injects_by_mission.setdefault(stored.mission_id, [])
+        if inject_id not in ids:
+            ids.append(inject_id)
         self._recommendations[stored.recommendation_id] = stored
         return stored.model_copy(deep=True)
 
@@ -82,10 +199,374 @@ class MissionStateMemoryStore:
             return None
         return recommendation.model_copy(deep=True)
 
+    def list_scenario_injects(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        ids = self._approved_injects_by_mission.get(mission_id, [])
+        return [
+            self._approved_injects[inject_id].model_copy(deep=True)
+            for inject_id in ids[-_normalize_limit(limit) :]
+            if inject_id in self._approved_injects
+        ]
+
     def store_lesson(self, response: LessonCaptureResponse) -> LessonCaptureResponse:
         stored = response.model_copy(deep=True)
         self._lessons[stored.lesson.lesson_id] = stored
+        ids = self._lessons_by_mission.setdefault(stored.lesson.mission_id, [])
+        if stored.lesson.lesson_id not in ids:
+            ids.append(stored.lesson.lesson_id)
         return stored.model_copy(deep=True)
+
+    def get_lesson(self, lesson_id: str) -> LessonCaptureResponse | None:
+        response = self._lessons.get(lesson_id)
+        if response is None:
+            return None
+        return response.model_copy(deep=True)
+
+    def list_lessons(self, mission_id: str, limit: int = 100) -> list[LessonCaptureResponse]:
+        ids = self._lessons_by_mission.get(mission_id, [])
+        return [
+            self._lessons[lesson_id].model_copy(deep=True)
+            for lesson_id in ids[-_normalize_limit(limit) :]
+            if lesson_id in self._lessons
+        ]
+
+
+class PostgresMissionStateStore(MissionStateStore):
+    def __init__(self, connection_factory: ConnectionFactory) -> None:
+        self.connection_factory = connection_factory
+        self._schema_ready = False
+
+    @classmethod
+    def from_url(cls, database_url: str, connect_timeout_seconds: float = 2.0) -> "PostgresMissionStateStore":
+        try:
+            import psycopg
+        except ImportError as exc:
+            raise RuntimeError("psycopg package is required when DATABASE_URL is configured") from exc
+        return cls(lambda: psycopg.connect(database_url, connect_timeout=connect_timeout_seconds))
+
+    def save_ingest(self, evidence: FieldEvidence, response: EvidenceIngestResponse) -> EvidenceIngestResponse:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                INSERT INTO field_evidence (evidence_id, mission_id, observed_at, source_refs, payload)
+                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb)
+                ON CONFLICT (evidence_id) DO UPDATE SET
+                    mission_id = EXCLUDED.mission_id,
+                    observed_at = EXCLUDED.observed_at,
+                    source_refs = EXCLUDED.source_refs,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    evidence.evidence_id,
+                    evidence.mission_id,
+                    evidence.observed_at,
+                    _dump_source_refs(evidence),
+                    evidence.model_dump_json(),
+                ),
+            )
+            cursor.execute(
+                """
+                INSERT INTO evidence_ingests (evidence_id, mission_id, payload)
+                VALUES (%s, %s, %s::jsonb)
+                ON CONFLICT (evidence_id) DO UPDATE SET
+                    mission_id = EXCLUDED.mission_id,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    response.evidence_id,
+                    response.mission_id,
+                    response.model_dump_json(),
+                ),
+            )
+            for observation in response.observations:
+                cursor.execute(
+                    """
+                    INSERT INTO observations (
+                        observation_id, evidence_id, mission_id, observation_type, confidence, source_refs, payload
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                    ON CONFLICT (observation_id) DO UPDATE SET
+                        evidence_id = EXCLUDED.evidence_id,
+                        mission_id = EXCLUDED.mission_id,
+                        observation_type = EXCLUDED.observation_type,
+                        confidence = EXCLUDED.confidence,
+                        source_refs = EXCLUDED.source_refs,
+                        payload = EXCLUDED.payload
+                    """,
+                    (
+                        observation.observation_id,
+                        evidence.evidence_id,
+                        observation.mission_id,
+                        observation.observation_type.value,
+                        observation.confidence,
+                        _dump_source_refs(observation),
+                        observation.model_dump_json(),
+                    ),
+                )
+            cursor.execute(
+                """
+                INSERT INTO mission_state_estimates (
+                    state_estimate_id, evidence_id, mission_id, produced_at, source_refs, payload
+                )
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                ON CONFLICT (state_estimate_id) DO UPDATE SET
+                    evidence_id = EXCLUDED.evidence_id,
+                    mission_id = EXCLUDED.mission_id,
+                    produced_at = EXCLUDED.produced_at,
+                    source_refs = EXCLUDED.source_refs,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    response.state_estimate.state_estimate_id,
+                    evidence.evidence_id,
+                    response.state_estimate.mission_id,
+                    response.state_estimate.produced_at,
+                    _dump_source_refs(response.state_estimate),
+                    response.state_estimate.model_dump_json(),
+                ),
+            )
+            for recommendation in response.recommendations:
+                self._upsert_recommendation(cursor, recommendation, evidence.evidence_id)
+        return response.model_copy(deep=True)
+
+    def get_evidence(self, evidence_id: str) -> FieldEvidence | None:
+        return self._fetch_one(
+            FieldEvidence,
+            "SELECT payload FROM field_evidence WHERE evidence_id = %s",
+            (evidence_id,),
+        )
+
+    def get_ingest(self, evidence_id: str) -> EvidenceIngestResponse | None:
+        stored = self._fetch_one(
+            EvidenceIngestResponse,
+            "SELECT payload FROM evidence_ingests WHERE evidence_id = %s",
+            (evidence_id,),
+        )
+        if stored is not None:
+            return stored
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT payload FROM field_evidence WHERE evidence_id = %s", (evidence_id,))
+            evidence_row = cursor.fetchone()
+            if evidence_row is None:
+                return None
+            evidence = _validate_json_payload(FieldEvidence, evidence_row[0])
+            cursor.execute(
+                "SELECT payload FROM observations WHERE evidence_id = %s ORDER BY observation_id ASC",
+                (evidence_id,),
+            )
+            observations = [_validate_json_payload(Observation, row[0]) for row in cursor.fetchall()]
+            cursor.execute(
+                "SELECT payload FROM mission_state_estimates WHERE evidence_id = %s ORDER BY produced_at DESC LIMIT 1",
+                (evidence_id,),
+            )
+            state_row = cursor.fetchone()
+            if state_row is None:
+                return None
+            state = _validate_json_payload(MissionStateEstimate, state_row[0])
+            cursor.execute(
+                "SELECT payload FROM scenario_inject_recommendations WHERE evidence_id = %s ORDER BY produced_at ASC",
+                (evidence_id,),
+            )
+            recommendations = [
+                _validate_json_payload(ScenarioInjectRecommendation, row[0]) for row in cursor.fetchall()
+            ]
+        return EvidenceIngestResponse(
+            evidence_id=evidence.evidence_id,
+            mission_id=evidence.mission_id,
+            observations=observations,
+            state_estimate=state,
+            recommendations=recommendations,
+        )
+
+    def list_observations(self, mission_id: str, limit: int = 100) -> list[Observation]:
+        return self._fetch_many(
+            Observation,
+            "SELECT payload FROM observations WHERE mission_id = %s ORDER BY observation_id ASC LIMIT %s",
+            (mission_id, _normalize_limit(limit)),
+        )
+
+    def latest_state(self, mission_id: str) -> MissionStateEstimate | None:
+        return self._fetch_one(
+            MissionStateEstimate,
+            "SELECT payload FROM mission_state_estimates WHERE mission_id = %s ORDER BY produced_at DESC LIMIT 1",
+            (mission_id,),
+        )
+
+    def list_state_estimates(self, mission_id: str, limit: int = 100) -> list[MissionStateEstimate]:
+        return self._fetch_many(
+            MissionStateEstimate,
+            "SELECT payload FROM mission_state_estimates WHERE mission_id = %s ORDER BY produced_at ASC LIMIT %s",
+            (mission_id, _normalize_limit(limit)),
+        )
+
+    def get_recommendation(self, recommendation_id: str) -> ScenarioInjectRecommendation | None:
+        return self._fetch_one(
+            ScenarioInjectRecommendation,
+            "SELECT payload FROM scenario_inject_recommendations WHERE recommendation_id = %s",
+            (recommendation_id,),
+        )
+
+    def list_recommendations(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        return self._fetch_many(
+            ScenarioInjectRecommendation,
+            "SELECT payload FROM scenario_inject_recommendations WHERE mission_id = %s ORDER BY produced_at ASC LIMIT %s",
+            (mission_id, _normalize_limit(limit)),
+        )
+
+    def store_recommendation(
+        self,
+        recommendation: ScenarioInjectRecommendation,
+    ) -> ScenarioInjectRecommendation:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            self._upsert_recommendation(connection.cursor(), recommendation, None)
+        return recommendation.model_copy(deep=True)
+
+    def store_approved_inject(
+        self,
+        inject_id: str,
+        recommendation: ScenarioInjectRecommendation,
+    ) -> ScenarioInjectRecommendation:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            self._upsert_recommendation(cursor, recommendation, None)
+            cursor.execute(
+                """
+                INSERT INTO scenario_injects (inject_id, recommendation_id, mission_id, source_refs, payload)
+                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb)
+                ON CONFLICT (inject_id) DO UPDATE SET
+                    recommendation_id = EXCLUDED.recommendation_id,
+                    mission_id = EXCLUDED.mission_id,
+                    source_refs = EXCLUDED.source_refs,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    inject_id,
+                    recommendation.recommendation_id,
+                    recommendation.mission_id,
+                    _dump_source_refs(recommendation),
+                    recommendation.model_dump_json(),
+                ),
+            )
+        return recommendation.model_copy(deep=True)
+
+    def get_approved_inject(self, inject_id: str) -> ScenarioInjectRecommendation | None:
+        return self._fetch_one(
+            ScenarioInjectRecommendation,
+            "SELECT payload FROM scenario_injects WHERE inject_id = %s",
+            (inject_id,),
+        )
+
+    def list_scenario_injects(self, mission_id: str, limit: int = 100) -> list[ScenarioInjectRecommendation]:
+        return self._fetch_many(
+            ScenarioInjectRecommendation,
+            "SELECT payload FROM scenario_injects WHERE mission_id = %s ORDER BY inject_id ASC LIMIT %s",
+            (mission_id, _normalize_limit(limit)),
+        )
+
+    def store_lesson(self, response: LessonCaptureResponse) -> LessonCaptureResponse:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                INSERT INTO mission_lessons (lesson_id, mission_id, source_refs, payload)
+                VALUES (%s, %s, %s::jsonb, %s::jsonb)
+                ON CONFLICT (lesson_id) DO UPDATE SET
+                    mission_id = EXCLUDED.mission_id,
+                    source_refs = EXCLUDED.source_refs,
+                    payload = EXCLUDED.payload
+                """,
+                (
+                    response.lesson.lesson_id,
+                    response.lesson.mission_id,
+                    _dump_source_refs(response),
+                    response.model_dump_json(),
+                ),
+            )
+        return response.model_copy(deep=True)
+
+    def get_lesson(self, lesson_id: str) -> LessonCaptureResponse | None:
+        return self._fetch_one(
+            LessonCaptureResponse,
+            "SELECT payload FROM mission_lessons WHERE lesson_id = %s",
+            (lesson_id,),
+        )
+
+    def list_lessons(self, mission_id: str, limit: int = 100) -> list[LessonCaptureResponse]:
+        return self._fetch_many(
+            LessonCaptureResponse,
+            "SELECT payload FROM mission_lessons WHERE mission_id = %s ORDER BY lesson_id ASC LIMIT %s",
+            (mission_id, _normalize_limit(limit)),
+        )
+
+    def _ensure_schema(self) -> None:
+        if self._schema_ready:
+            return
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            for statement in MISSION_STATE_POSTGRES_SCHEMA:
+                cursor.execute(statement)
+        self._schema_ready = True
+
+    def _upsert_recommendation(
+        self,
+        cursor: Any,
+        recommendation: ScenarioInjectRecommendation,
+        evidence_id: str | None,
+    ) -> None:
+        cursor.execute(
+            """
+            INSERT INTO scenario_inject_recommendations (
+                recommendation_id, evidence_id, mission_id, state, produced_at, source_refs, payload
+            )
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+            ON CONFLICT (recommendation_id) DO UPDATE SET
+                evidence_id = COALESCE(EXCLUDED.evidence_id, scenario_inject_recommendations.evidence_id),
+                mission_id = EXCLUDED.mission_id,
+                state = EXCLUDED.state,
+                produced_at = COALESCE(scenario_inject_recommendations.produced_at, EXCLUDED.produced_at),
+                source_refs = EXCLUDED.source_refs,
+                payload = EXCLUDED.payload
+            """,
+            (
+                recommendation.recommendation_id,
+                evidence_id,
+                recommendation.mission_id,
+                recommendation.state.value,
+                datetime.now(timezone.utc),
+                _dump_source_refs(recommendation),
+                recommendation.model_dump_json(),
+            ),
+        )
+
+    def _fetch_one(self, model_type: type[T], query: str, params: tuple[Any, ...]) -> T | None:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(query, params)
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        return _validate_json_payload(model_type, row[0])
+
+    def _fetch_many(self, model_type: type[T], query: str, params: tuple[Any, ...]) -> list[T]:
+        self._ensure_schema()
+        with self.connection_factory() as connection:
+            cursor = connection.cursor()
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+        return [_validate_json_payload(model_type, row[0]) for row in rows]
+
+
+def build_mission_state_store(settings: InfrastructureSettings) -> MissionStateStore:
+    if settings.database_url:
+        return PostgresMissionStateStore.from_url(settings.database_url)
+    return MissionStateMemoryStore()
 
 
 def process_field_evidence(
@@ -111,6 +592,19 @@ def process_field_evidence(
         observations=observations,
         state_estimate=state_estimate,
         recommendations=recommendations,
+    )
+
+
+def field_evidence_from_request(request: FieldEvidenceInput, evidence_id: str) -> FieldEvidence:
+    return FieldEvidence(
+        evidence_id=evidence_id,
+        mission_id=request.mission_id,
+        reported_by=request.reported_by,
+        evidence_text=request.evidence_text,
+        source_type=request.source_type,
+        observed_at=request.observed_at,
+        source_refs=request.source_refs,
+        classification_marking=request.classification_marking,
     )
 
 
@@ -450,7 +944,117 @@ def _score_for(state_estimate: MissionStateEstimate, dimension: StateDimension) 
     return metric.score
 
 
+def _replace_or_append(items: list[T], value: T, matches: Callable[[T], bool]) -> None:
+    for index, item in enumerate(items):
+        if matches(item):
+            items[index] = value
+            return
+    items.append(value)
+
+
 def _average(values: list[float], default: float) -> float:
     if not values:
         return default
     return sum(values) / len(values)
+
+
+MISSION_STATE_POSTGRES_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS field_evidence (
+        evidence_id text PRIMARY KEY,
+        mission_id text NOT NULL,
+        observed_at timestamptz NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS field_evidence_mission_idx ON field_evidence (mission_id, observed_at)",
+    """
+    CREATE TABLE IF NOT EXISTS evidence_ingests (
+        evidence_id text PRIMARY KEY,
+        mission_id text NOT NULL,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS evidence_ingests_mission_idx ON evidence_ingests (mission_id, created_at)",
+    """
+    CREATE TABLE IF NOT EXISTS observations (
+        observation_id text PRIMARY KEY,
+        evidence_id text NOT NULL,
+        mission_id text NOT NULL,
+        observation_type text NOT NULL,
+        confidence double precision NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS observations_mission_idx ON observations (mission_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS observations_evidence_idx ON observations (evidence_id)",
+    """
+    CREATE TABLE IF NOT EXISTS mission_state_estimates (
+        state_estimate_id text PRIMARY KEY,
+        evidence_id text,
+        mission_id text NOT NULL,
+        produced_at timestamptz NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS mission_state_estimates_mission_idx ON mission_state_estimates (mission_id, produced_at)",
+    """
+    CREATE TABLE IF NOT EXISTS scenario_inject_recommendations (
+        recommendation_id text PRIMARY KEY,
+        evidence_id text,
+        mission_id text NOT NULL,
+        state text NOT NULL,
+        produced_at timestamptz NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS scenario_inject_recommendations_mission_idx ON scenario_inject_recommendations (mission_id, produced_at)",
+    "CREATE INDEX IF NOT EXISTS scenario_inject_recommendations_evidence_idx ON scenario_inject_recommendations (evidence_id)",
+    """
+    CREATE TABLE IF NOT EXISTS scenario_injects (
+        inject_id text PRIMARY KEY,
+        recommendation_id text NOT NULL,
+        mission_id text NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS scenario_injects_mission_idx ON scenario_injects (mission_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS scenario_injects_recommendation_idx ON scenario_injects (recommendation_id)",
+    """
+    CREATE TABLE IF NOT EXISTS mission_lessons (
+        lesson_id text PRIMARY KEY,
+        mission_id text NOT NULL,
+        source_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+        payload jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS mission_lessons_mission_idx ON mission_lessons (mission_id, created_at)",
+)
+
+
+def _dump_source_refs(model: Any) -> str:
+    return json.dumps([ref.model_dump(mode="json") for ref in model.source_refs])
+
+
+def _validate_json_payload(model_type: type[T], payload: Any) -> T:
+    if isinstance(payload, bytes):
+        payload = payload.decode("utf-8")
+    if isinstance(payload, str):
+        return model_type.model_validate_json(payload)  # type: ignore[attr-defined]
+    return model_type.model_validate(payload)  # type: ignore[attr-defined]
+
+
+def _normalize_limit(limit: int) -> int:
+    return max(1, min(limit, 1000))

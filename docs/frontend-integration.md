@@ -37,9 +37,19 @@ GET  /v1/healthz/infrastructure
 GET  /v1/mission-context/{missionId}
 POST /v1/mission/assignment
 POST /v1/evidence/ingest
+GET  /v1/evidence/{evidenceId}
+GET  /v1/evidence/{evidenceId}/ingest
 GET  /v1/mission-state/{missionId}
+GET  /v1/missions/{missionId}/dashboard
+GET  /v1/missions/{missionId}/observations
+GET  /v1/missions/{missionId}/state-estimates
+GET  /v1/missions/{missionId}/recommendations
+GET  /v1/scenario-injects/{injectId}
+GET  /v1/missions/{missionId}/scenario-injects
 POST /v1/scenario-injects/{recommendationId}/approval
 POST /v1/lessons-learned/capture
+GET  /v1/lessons/{lessonId}
+GET  /v1/missions/{missionId}/lessons
 POST /v1/coa/propose
 GET  /v1/coa/proposals/{runId}
 GET  /v1/coa/proposals/{runId}/approval-events
@@ -58,7 +68,7 @@ The frontend should:
 - Preserve the human approval gate for COAs and scenario injects.
 - Offer approve, reject, and defer/hold-current-state style workflows rather than one-click automation.
 - Never label latent state as a soldier thought or intent. Use labels like `fatigue load`, `communication degradation`, `situational confusion`, and `leadership stress`.
-- Treat Redis/in-memory state as local/demo state. When `DATABASE_URL` is configured, Postgres is the durable backend for planning runs and ledgers.
+- Treat Redis/in-memory state as local/demo state. When `DATABASE_URL` is configured, Postgres is the durable backend for planning runs, mission-state evidence, recommendations, injects, lessons, and ledgers.
 
 ## Recommended Screens
 
@@ -67,9 +77,12 @@ The frontend should:
 Load:
 
 ```http
+GET /v1/missions/{missionId}/dashboard
 GET /v1/mission-context/{missionId}
 GET /v1/mission-state/{missionId}
 ```
+
+Use `GET /v1/missions/{missionId}/dashboard` as the main route loader when possible. It returns mission context plus the latest state, observations, state history, recommendations, approved injects, and lessons in one payload.
 
 Show:
 
@@ -128,6 +141,25 @@ The frontend should immediately update:
 - state metric panel
 - recommendation cards
 - update ledger drawer
+
+Read back persisted evidence and the immutable ingest response with:
+
+```http
+GET /v1/evidence/{evidenceId}
+GET /v1/evidence/{evidenceId}/ingest
+```
+
+`GET /v1/evidence/{evidenceId}` returns the raw submitted `FieldEvidence` record. `GET /v1/evidence/{evidenceId}/ingest` returns the original closed-loop output from ingest, so it remains stable even if a recommendation is later approved or rejected.
+
+Mission-scoped lists:
+
+```http
+GET /v1/missions/{missionId}/observations?limit=100
+GET /v1/missions/{missionId}/state-estimates?limit=100
+GET /v1/missions/{missionId}/recommendations?limit=100
+```
+
+Use these to hydrate tabs or route-level cache after refresh. `recommendations` is the current recommendation state, so approved/rejected items may differ from the immutable ingest response.
 
 ### Mission-State Panel
 
@@ -239,6 +271,15 @@ If approval succeeds, store `injectId`; it is required for lesson capture.
 
 If policy checks fail, the backend returns `400`. The frontend should keep the card in `Proposed` state and show the failed policy checks.
 
+Read approved injects with:
+
+```http
+GET /v1/scenario-injects/{injectId}
+GET /v1/missions/{missionId}/scenario-injects?limit=100
+```
+
+The backend currently returns the approved `ScenarioInjectRecommendation` payload for an inject. Treat `injectId` as the durable execution/approval object ID and `recommendationId` as the draft option that produced it.
+
 ### Lesson Capture
 
 After an approved scenario inject and AAR note:
@@ -275,6 +316,13 @@ Response:
   },
   "sourceRefs": []
 }
+```
+
+Read captured lessons with:
+
+```http
+GET /v1/lessons/{lessonId}
+GET /v1/missions/{missionId}/lessons?limit=100
 ```
 
 ### COA Planning
@@ -405,6 +453,24 @@ export interface FieldEvidenceInput {
   classificationMarking?: ClassificationMarking;
 }
 
+export interface FieldEvidence {
+  evidenceId: string;
+  missionId: string;
+  reportedBy: string;
+  evidenceText: string;
+  sourceType:
+    | "VoiceNote"
+    | "SITREP"
+    | "AARNote"
+    | "Checklist"
+    | "Telemetry"
+    | "Weather"
+    | "InstructorObservation";
+  observedAt: string;
+  sourceRefs: SourceRef[];
+  classificationMarking: ClassificationMarking;
+}
+
 export interface Observation {
   observationId: string;
   missionId: string;
@@ -493,6 +559,32 @@ export interface ScenarioInjectApprovalResponse {
   decision: ApprovalDecision;
   justification: string;
 }
+
+export interface LessonLearned {
+  lessonId: string;
+  missionId: string;
+  category: "Communications" | "Logistics" | "Intelligence" | "Maneuver" | "Medical";
+  severity: "Low" | "Medium" | "High";
+  observation: string;
+  recommendation: string;
+  sourceEventId: string;
+  classificationMarking: ClassificationMarking;
+}
+
+export interface LessonCaptureResponse {
+  lesson: LessonLearned;
+  sourceRefs: SourceRef[];
+}
+
+export interface MissionDashboardResponse {
+  missionContext: unknown;
+  latestState?: MissionStateEstimate | null;
+  observations: Observation[];
+  stateHistory: MissionStateEstimate[];
+  recommendations: ScenarioInjectRecommendation[];
+  approvedInjects: ScenarioInjectRecommendation[];
+  lessons: LessonCaptureResponse[];
+}
 ```
 
 ## Fetch Wrapper
@@ -532,6 +624,22 @@ export function ingestEvidence(input: FieldEvidenceInput) {
     body: JSON.stringify(input),
   });
 }
+
+export function getMissionDashboard(missionId: string) {
+  return system3Fetch<MissionDashboardResponse>(`/v1/missions/${missionId}/dashboard`);
+}
+
+export function getEvidence(evidenceId: string) {
+  return system3Fetch<FieldEvidence>(`/v1/evidence/${evidenceId}`);
+}
+
+export function getEvidenceIngest(evidenceId: string) {
+  return system3Fetch<EvidenceIngestResponse>(`/v1/evidence/${evidenceId}/ingest`);
+}
+
+export function listMissionRecommendations(missionId: string) {
+  return system3Fetch<ScenarioInjectRecommendation[]>(`/v1/missions/${missionId}/recommendations`);
+}
 ```
 
 Example approval call:
@@ -546,6 +654,14 @@ export function approveScenarioInject(input: ScenarioInjectApprovalRequest) {
     },
   );
 }
+
+export function getScenarioInject(injectId: string) {
+  return system3Fetch<ScenarioInjectRecommendation>(`/v1/scenario-injects/${injectId}`);
+}
+
+export function listMissionLessons(missionId: string) {
+  return system3Fetch<LessonCaptureResponse[]>(`/v1/missions/${missionId}/lessons`);
+}
 ```
 
 ## Error Handling
@@ -555,7 +671,10 @@ Expected frontend behavior:
 - `401`: prompt operator to configure or refresh API key.
 - `404 mission not found`: show mission selector or missing mission state.
 - `404 mission state not found`: show empty state and evidence-ingest prompt.
+- `404 field evidence not found`: remove stale evidence route state and refetch dashboard.
 - `404 recommendation not found`: refresh recommendations; the item may be stale.
+- `404 scenario inject not found`: refetch mission injects; the approval object may not exist.
+- `404 lesson not found`: refetch mission lessons; the route may point at stale local state.
 - `400 recommendation ID mismatch`: frontend routing/state bug; keep modal open and reload item.
 - `400 scenario inject has failed policy checks`: show failed checks and disable approve.
 - `400 ROE violations cannot be approved`: show COA as blocked for approval.
@@ -573,16 +692,21 @@ FastAPI error shape is usually:
 Recommended client-side caches:
 
 - `missionContextById`
+- `missionDashboardByMissionId`
+- `evidenceById`
+- `evidenceIngestById`
 - `latestMissionStateByMissionId`
 - `recommendationsByMissionId`
+- `approvedInjectsByMissionId`
+- `lessonsByMissionId`
 - `coaProposalByRunId`
 - `updateEventsByObject`
 
 Invalidate/refetch:
 
-- after `POST /v1/evidence/ingest`, refresh latest mission state and update events
-- after scenario-inject approval, refresh update events for `ScenarioInject`
-- after lesson capture, refresh update events for `LessonLearned`
+- after `POST /v1/evidence/ingest`, refresh dashboard, latest mission state, recommendations, and update events
+- after scenario-inject approval, refresh dashboard, recommendations, approved injects, and update events for `ScenarioInject`
+- after lesson capture, refresh dashboard, lessons, and update events for `LessonLearned`
 - after COA approval, refetch proposal and approval events
 
 Avoid relying on array position for durable identity. Use:
@@ -598,15 +722,15 @@ Avoid relying on array position for durable identity. Use:
 
 ## Demo Flow
 
-1. Load `GET /v1/mission-context/mission-compound-iron`.
-2. Try `GET /v1/mission-state/mission-compound-iron`; show empty state if `404`.
+1. Load `GET /v1/missions/mission-compound-iron/dashboard`.
+2. If `latestState` is null, show an evidence-ingest prompt.
 3. Submit field evidence with `POST /v1/evidence/ingest`.
-4. Show observations, state metrics, and three recommendation cards.
+4. Refetch the dashboard and show observations, state metrics, and three recommendation cards.
 5. Open evidence drawer for the recommended change.
 6. Approve one scenario inject with `POST /v1/scenario-injects/{recommendationId}/approval`.
 7. Show update event for the created `ScenarioInject`.
 8. Capture an AAR note with `POST /v1/lessons-learned/capture`.
-9. Show the `LessonLearned` event and source refs.
+9. Refetch dashboard, show the `LessonLearned` event, and show source refs.
 10. Optionally generate COAs with `POST /v1/coa/propose` and approve through the COA review flow.
 
 ## Security And Compliance Notes
