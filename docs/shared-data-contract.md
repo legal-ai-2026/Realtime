@@ -8,6 +8,47 @@ This contract is for the three applications that share the graph-stack infrastru
 
 The frontend should pass stable object IDs, not full object payloads. Backend services resolve IDs through the shared data layer and return outputs with explicit provenance.
 
+## System 3 Project Profile
+
+System 3 is the combat deployment intelligence and COA planning service in this repository.
+
+Project details for the other applications:
+
+- App ID: `system3`
+- Package: `spire_deploy`
+- API service: `spire_deploy.gateway.main:app`
+- API title: `System 3 Operations Gateway`
+- Primary responsibility: generate, validate, store, retrieve, and review COA planning runs.
+- Current canonical-read implementation: `SyntheticRepository`, backed by `data/synthetic/`.
+- Current checkpoint store: Redis when `REDIS_URL` is set, otherwise in-memory.
+- Current graph/vector usage: configured and health-checkable, but not yet in the recommendation path.
+- Primary stable run ID: `planning-run-{uuid}`.
+- Primary derived output IDs: `coa-{missionId}-{seq}` and `scenario-{missionId}-{seq}`.
+- Authentication: `X-API-Key` must match `SYSTEM3_API_KEY`.
+
+System 3 should be treated as the owner of these derived records:
+
+- `PlanningRun`
+- `AgentOutput`
+- `COA`
+- `RehearsalScenario`
+- `COAApprovalResponse`
+- future `DriftFinding`
+
+System 3 consumes but does not own these canonical records:
+
+- `Person` / `Soldier`
+- `Unit`
+- `Mission`
+- `MissionPhase`
+- `ROERule`
+- `IntelReport`
+- `EnemyPattern`
+- `EnemyEntity`
+- `TerrainFeature`
+
+Other projects should not send full mission context to System 3. They should send `missionId`, `runId`, `coaId`, or person/soldier IDs and let System 3 resolve context through the shared data layer.
+
 ## Core Rule
 
 Every agentic output must be tied to source data.
@@ -258,6 +299,235 @@ Target shared-infra behavior:
 - Retrieve relevant textual context through pgvector.
 - Persist planning runs, agent outputs, approval decisions, and drift findings to Postgres append-only tables.
 - Use Redis only as a checkpoint/cache for active runs.
+
+### System 3 API Surface
+
+System 3 exposes these routes to other applications:
+
+| Route | Purpose | Caller Sends IDs Only |
+| --- | --- | --- |
+| `GET /v1/healthz` | service health | no |
+| `GET /v1/healthz/infrastructure` | redacted datastore reachability | no |
+| `GET /v1/mission-context/{missionId}` | resolved mission context projection | yes, `missionId` |
+| `POST /v1/mission/assignment` | local assignment update | yes, `missionId`, `soldierIds` |
+| `POST /v1/coa/propose` | create a planning run | yes, `missionId` |
+| `GET /v1/coa/proposals/{runId}` | fetch stored planning run | yes, `runId` |
+| `POST /v1/coa/proposals/{runId}/approval` | approve or reject a COA | yes, `runId`, `coaId` |
+
+### System 3 Request Payloads
+
+COA proposal request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "requestedBy": "operator.id",
+  "includeRehearsalScenarios": true
+}
+```
+
+Mission assignment request:
+
+```json
+{
+  "missionId": "mission-compound-iron",
+  "soldierIds": ["soldier-viper-31-actual"],
+  "requestedBy": "operator.id",
+  "justification": "Assignment changed during planning."
+}
+```
+
+COA approval request:
+
+```json
+{
+  "coaId": "coa-mission-compound-iron-1",
+  "reviewedBy": "commander.id",
+  "decision": "Approve",
+  "justification": "Approved after review."
+}
+```
+
+### System 3 Response Payloads
+
+COA proposal response:
+
+```json
+{
+  "runId": "planning-run-...",
+  "missionId": "mission-compound-iron",
+  "producedAt": "2026-05-03T00:00:00Z",
+  "coas": [
+    {
+      "coaId": "coa-mission-compound-iron-1",
+      "missionId": "mission-compound-iron",
+      "title": "COA 1: GroundConvoy",
+      "insertionOption": "GroundConvoy",
+      "summary": "...",
+      "keyDecisionMoments": ["...", "...", "..."],
+      "citedRoeRuleIds": ["roe-positive-id", "roe-human-approval"],
+      "citedIntelReportIds": ["intel-compound-iron-001"],
+      "riskScore": 0.37,
+      "roeStatus": "NeedsReview",
+      "state": "Proposed",
+      "classificationMarking": "CUI"
+    }
+  ],
+  "rehearsalScenarios": [
+    {
+      "scenarioId": "scenario-mission-compound-iron-1",
+      "missionId": "mission-compound-iron",
+      "title": "Convoy breach rehearsal",
+      "insertionOption": "GroundConvoy",
+      "narrative": "...",
+      "keyDecisionMoments": ["...", "...", "..."],
+      "citedPatternIds": ["pattern-obstruction-belt"],
+      "citedRoeRuleIds": ["roe-positive-id", "roe-human-approval"],
+      "classificationMarking": "CUI"
+    }
+  ],
+  "agentTrace": [
+    {
+      "agentName": "MissionContextAgent",
+      "status": "Succeeded",
+      "summary": "Loaded mission context from operational repository.",
+      "inputRefs": [],
+      "outputRefs": [
+        {
+          "sourceType": "Mission",
+          "sourceId": "mission-compound-iron"
+        }
+      ],
+      "warnings": [],
+      "metrics": {
+        "assignedSoldiers": 3,
+        "intelReports": 2
+      }
+    }
+  ]
+}
+```
+
+Approval response:
+
+```json
+{
+  "runId": "planning-run-...",
+  "coa": {
+    "coaId": "coa-mission-compound-iron-1",
+    "state": "Approved"
+  },
+  "reviewedBy": "commander.id",
+  "decision": "Approve",
+  "justification": "Approved after review."
+}
+```
+
+Infrastructure health response:
+
+```json
+[
+  {
+    "backend": "postgres",
+    "configured": true,
+    "reachable": true,
+    "host": "postgres-host",
+    "port": 5432,
+    "detail": "reachable",
+    "usesPgvector": true,
+    "metadata": {
+      "database": "graphmem"
+    }
+  }
+]
+```
+
+Infrastructure health responses must not contain passwords or full credential-bearing URLs.
+
+### System 3 Agent Trace Contract
+
+Every `agentTrace` entry currently contains:
+
+- `agentName`
+- `status`
+- `summary`
+- `inputRefs`
+- `outputRefs`
+- `warnings`
+- `metrics`
+
+Current agent names:
+
+- `MissionContextAgent`
+- `EnemyPatternMinerAgent`
+- `ScenarioGeneratorAgent`
+- `COACriticAgent`
+- `PlanningGuardAgent`
+
+Current trace references use:
+
+```json
+{
+  "sourceType": "Mission",
+  "sourceId": "mission-compound-iron",
+  "note": null
+}
+```
+
+Important implementation detail: current `agentTrace` IDs are object-level references only. When moving to shared Postgres persistence, each trace reference must be enriched with `recordVersion`, `recordHash`, and optionally `fieldPath`.
+
+### System 3 Redis Keys
+
+When `REDIS_URL` is configured, System 3 stores planning-run checkpoints under:
+
+```text
+system3:planning-run:{runId}
+```
+
+Current TTL:
+
+```text
+86400 seconds
+```
+
+Redis value:
+
+- serialized `PlanningState`
+- includes context, selected patterns, scenarios, COAs, and agent trace
+
+Redis is only a checkpoint/cache. Other projects should not treat this Redis key as canonical. Durable consumers should use the API now and Postgres `planning_runs` / `agent_outputs` once persistence is added.
+
+### System 3 Current Recommendation Logic
+
+Current logic is deterministic and reproducible:
+
+- `EnemyPatternMinerAgent` sorts mission-linked enemy patterns by confidence.
+- `ScenarioGeneratorAgent` creates three insertion variants:
+  - `GroundConvoy`
+  - `AirAssault`
+  - `DismountedPatrol`
+- `COACriticAgent` creates one COA per scenario.
+- `riskScore` is deterministic by scenario index.
+- `roeStatus` is derived from keywords in the COA summary.
+- `PlanningGuardAgent` blocks invalid outputs before response persistence.
+
+Current guardrail checks:
+
+- COA/scenario classification must not exceed mission ceiling.
+- COAs cannot be pre-approved before human review.
+- COAs must cite mission ROE.
+- COAs must cite only mission-context intel.
+- Scenarios must cite enemy patterns.
+- Scenarios must cite mission ROE.
+
+Other projects can validate System 3 recommendations by checking:
+
+- `agentTrace` has all five agents in order.
+- every COA has non-empty `citedRoeRuleIds`.
+- every COA has non-empty `citedIntelReportIds`.
+- every scenario has non-empty `citedPatternIds`.
+- `PlanningGuardAgent.status` is `Succeeded`.
+- generated outputs include allowed `classificationMarking`.
 
 ### System 3 Read Set
 
