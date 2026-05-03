@@ -11,6 +11,7 @@ Production mTLS and identity policy are documented targets, not local simulation
 ## Gateway
 
 - `GET /v1/healthz`
+- `GET /v1/healthz/infrastructure`
 - `GET /v1/mission-context/{missionId}`
 - `POST /v1/mission/assignment`
 - `POST /v1/coa/propose`
@@ -36,6 +37,8 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `justification`
 
 It returns `COAApprovalResponse` and updates the stored COA state. COAs with `roeStatus=Violation` cannot be approved.
+
+`GET /v1/healthz/infrastructure` returns safe reachability checks for configured Postgres, Redis, and FalkorDB endpoints. Passwords and full credential-bearing URLs are never returned.
 
 ## Outbound Webhooks
 

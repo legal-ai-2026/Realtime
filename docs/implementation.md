@@ -8,10 +8,11 @@ The Python package lives in `src/spire_deploy/`.
 - `agents/store.py` defines the planning run storage boundary and current in-memory implementation.
 - `domain/models.py` contains Pydantic models and enum validation.
 - `domain/repository.py` loads deterministic synthetic fixtures.
+- `infra/health.py` checks configured external datastore reachability without exposing credentials.
 - `logic/local_stubs.py` contains deterministic logic helpers used by local agents and tests.
 - `gateway/main.py` exposes the local API.
 - `gateway/auth.py` enforces the local service API key from `SYSTEM3_API_KEY`.
 - `cross_service/webhooks.py` implements outbound webhook delivery with idempotency keys, timeouts, and 5xx retry behavior.
-- `config.py` reads optional external infrastructure connection settings from environment variables.
+- `config.py` reads optional external infrastructure connection settings from environment variables and can produce redacted diagnostics.
 
 Run `python scripts/generate_synthetic.py` before starting the gateway if fixture files are missing. Start the service with `SYSTEM3_API_KEY` set.

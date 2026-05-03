@@ -33,7 +33,7 @@ FALKORDB_URL=redis://:...@falkordb-host:6379/0
 PGVECTOR_ENABLED=true
 ```
 
-Keep these values in your deployment environment or secret manager, not in the repository.
+Keep real values in your deployment environment, secret manager, or an ignored local env file such as `.env.graph-stack`. Use [.env.example](.env.example) for the expected shape. When `REDIS_URL` is configured, planning runs are stored in Redis; otherwise they use the in-memory fallback.
 
 ## Agentic Planning
 
@@ -45,7 +45,7 @@ COA proposal runs through an explicit local agent workflow:
 - `COACriticAgent` scores COAs and assigns ROE status.
 - `PlanningGuardAgent` validates classification ceilings, required citations, and the human approval gate.
 
-`POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, and `agentTrace` so callers can inspect the evidence and outputs for each step. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`.
+`POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, and `agentTrace` so callers can inspect the evidence and outputs for each step. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
 
 ## Operational Posture
 
