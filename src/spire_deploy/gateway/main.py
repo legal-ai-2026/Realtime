@@ -13,6 +13,8 @@ from ..domain.models import (
     ROEStatus,
 )
 from ..domain.repository import SyntheticRepository
+from ..config import load_settings
+from ..infra import InfrastructureCheck, infrastructure_health
 from .auth import require_service_auth
 
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
@@ -24,6 +26,11 @@ planning_run_store = InMemoryPlanningRunStore()
 @app.get("/v1/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "system3-gateway"}
+
+
+@app.get("/v1/healthz/infrastructure", response_model=list[InfrastructureCheck], dependencies=[Depends(require_service_auth)])
+def infrastructure_healthz() -> list[InfrastructureCheck]:
+    return infrastructure_health(load_settings())
 
 
 @app.get("/v1/mission-context/{mission_id}", dependencies=[Depends(require_service_auth)])

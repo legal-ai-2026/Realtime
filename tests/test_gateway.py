@@ -5,7 +5,15 @@ from fastapi import HTTPException
 
 from spire_deploy.agents import AgentName
 from spire_deploy.gateway.auth import require_service_auth
-from spire_deploy.gateway.main import assign_mission, get_coa_proposal, healthz, mission_context, propose_coas, review_coa
+from spire_deploy.gateway.main import (
+    assign_mission,
+    get_coa_proposal,
+    healthz,
+    infrastructure_healthz,
+    mission_context,
+    propose_coas,
+    review_coa,
+)
 from spire_deploy.domain.models import COAApprovalDecision, COAApprovalRequest, COAProposeRequest, COAState, MissionAssignmentRequest
 
 pytestmark = pytest.mark.usefixtures("service_api_key")
@@ -18,6 +26,14 @@ def service_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_healthz_is_public() -> None:
     assert healthz()["status"] == "ok"
+
+
+def test_infrastructure_healthz_returns_safe_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://:secret@redis:6379/0")
+    checks = infrastructure_healthz()
+    encoded = [check.model_dump(mode="json", by_alias=True) for check in checks]
+    assert {check["backend"] for check in encoded} == {"postgres", "redis", "falkordb"}
+    assert "secret" not in str(encoded)
 
 
 def test_auth_required_for_mission_context() -> None:
