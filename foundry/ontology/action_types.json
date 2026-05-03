@@ -10,20 +10,20 @@
     {
       "apiName": "IngestFieldEvidence",
       "inputs": ["missionId", "reportedBy", "evidenceText", "sourceType"],
-      "outputs": ["FieldEvidence", "Observation", "MissionStateEstimate", "ScenarioInjectRecommendation"],
-      "guards": ["sourceRefsRequired", "classificationMarking"]
+      "outputs": ["FieldEvidence", "Observation", "MissionStateEstimate", "ScenarioInjectRecommendation", "DecisionSupportAssessment"],
+      "guards": ["sourceRefsRequired", "classificationMarking", "decisionSupportRequired"]
     },
     {
       "apiName": "ApproveScenarioInject",
       "inputs": ["recommendationId", "reviewedBy", "decision", "justification"],
       "outputs": ["ScenarioInject"],
-      "guards": ["humanApprovalRequired", "evidenceBundleRequired", "safeStressEnvelope"]
+      "guards": ["humanApprovalRequired", "evidenceBundleRequired", "safeStressEnvelope", "relianceGuidance != BlockApproval"]
     },
     {
       "apiName": "ProposeCOA",
       "inputs": ["missionId", "requestedBy"],
-      "outputs": ["COA"],
-      "guards": ["humanApprovalRequired", "roeStatus != Violation for approval"]
+      "outputs": ["COA", "DecisionFrame", "DecisionUtility", "DecisionSupportAssessment"],
+      "guards": ["humanApprovalRequired", "roeStatus != Violation for approval", "relianceGuidance != BlockApproval"]
     },
     {
       "apiName": "ExtractLessonsLearned",

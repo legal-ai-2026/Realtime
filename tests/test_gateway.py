@@ -54,6 +54,7 @@ from spire_deploy.domain.models import (
     LessonCaptureRequest,
     MissionAssignmentRequest,
     RecommendationKind,
+    RelianceGuidance,
     ScenarioInjectApprovalDecision,
     ScenarioInjectApprovalRequest,
     ScenarioInjectState,
@@ -141,6 +142,9 @@ def test_field_evidence_ingest_updates_state_and_generates_bounded_options() -> 
     }
     assert all(recommendation.evidence_bundle.source_refs for recommendation in payload.recommendations)
     assert all(check.name != "read_minds" for recommendation in payload.recommendations for check in recommendation.evidence_bundle.policy_checks)
+    assert all(recommendation.decision_frame is not None for recommendation in payload.recommendations)
+    assert all(recommendation.utility is not None for recommendation in payload.recommendations)
+    assert all(recommendation.decision_support is not None for recommendation in payload.recommendations)
     dimensions = {metric.dimension for metric in payload.state_estimate.metrics}
     assert StateDimension.COMMUNICATION_DEGRADATION in dimensions
 
@@ -349,6 +353,9 @@ def test_propose_coas_returns_three_rehearsals_and_three_coas() -> None:
         "DismountedPatrol",
     }
     assert all("roeStatus" in coa for coa in encoded["coas"])
+    assert all("decisionFrame" in coa for coa in encoded["coas"])
+    assert all("utility" in coa for coa in encoded["coas"])
+    assert all("decisionSupport" in coa for coa in encoded["coas"])
     assert [result["agentName"] for result in encoded["agentTrace"]] == [
         AgentName.MISSION_CONTEXT.value,
         AgentName.ENEMY_PATTERN_MINER.value,
@@ -444,6 +451,38 @@ def test_review_coa_approves_stored_planning_run_coa() -> None:
     assert next(coa for coa in fetched.coas if coa.coa_id == target_coa.coa_id).state == COAState.APPROVED
 
 
+def test_review_coa_blocks_decision_support_block() -> None:
+    proposed = propose_coas(COAProposeRequest(mission_id="mission-compound-iron", requested_by="system3.operator"))
+    target_coa = proposed.coas[0]
+    assert target_coa.decision_support is not None
+    blocked = target_coa.model_copy(
+        update={
+            "decision_support": target_coa.decision_support.model_copy(
+                update={"reliance_guidance": RelianceGuidance.BLOCK_APPROVAL}
+            )
+        }
+    )
+    state = gateway_main.planning_run_store.get(proposed.run_id)
+    assert state is not None
+    gateway_main.planning_run_store.save(
+        state.model_copy(update={"coas": [blocked if coa.coa_id == target_coa.coa_id else coa for coa in state.coas]})
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        review_coa(
+            proposed.run_id,
+            COAApprovalRequest(
+                coa_id=target_coa.coa_id,
+                reviewed_by="system3.commander",
+                decision=COAApprovalDecision.APPROVE,
+                justification="Blocked guidance should fail.",
+            ),
+        )
+
+    assert exc.value.status_code == 400
+    assert "decision support blocks approval" in exc.value.detail
+
+
 def test_review_coa_records_approval_and_update_events() -> None:
     from spire_deploy.gateway.main import planning_run_store
 
@@ -464,6 +503,9 @@ def test_review_coa_records_approval_and_update_events() -> None:
     update_events = planning_run_store.list_update_events(object_type="COA", object_id=target_coa.coa_id)
     assert approval_events[-1].coa_id == target_coa.coa_id
     assert approval_events[-1].payload["afterState"] == COAState.APPROVED.value
+    assert target_coa.decision_support is not None
+    assert approval_events[-1].payload["relianceGuidance"] == target_coa.decision_support.reliance_guidance.value
+    assert "netUtility" in approval_events[-1].payload
     assert update_events[-1].object_id == target_coa.coa_id
     assert update_events[-1].source_refs
 
@@ -517,6 +559,8 @@ def test_scenario_inject_approval_and_lesson_capture_close_training_loop() -> No
     assert approval.recommendation.state == ScenarioInjectState.APPROVED
     update_events = list_update_events(object_type="ScenarioInject", object_id=approval.inject_id)
     assert update_events[-1].payload["recommendationId"] == recommendation.recommendation_id
+    assert recommendation.decision_support is not None
+    assert update_events[-1].payload["relianceGuidance"] == recommendation.decision_support.reliance_guidance.value
 
     lesson = capture_lesson_learned(
         LessonCaptureRequest(
@@ -554,6 +598,41 @@ def test_scenario_inject_approval_rejects_mismatched_recommendation_id() -> None
             ),
         )
     assert exc.value.status_code == 400
+
+
+def test_scenario_inject_approval_blocks_decision_support_block() -> None:
+    ingest = ingest_field_evidence(
+        FieldEvidenceInput(
+            mission_id="mission-compound-iron",
+            reported_by="instructor.viper",
+            source_type=EvidenceSourceType.SITREP,
+            evidence_text="Comms were delayed.",
+        )
+    )
+    recommendation = ingest.recommendations[0]
+    assert recommendation.decision_support is not None
+    blocked = recommendation.model_copy(
+        update={
+            "decision_support": recommendation.decision_support.model_copy(
+                update={"reliance_guidance": RelianceGuidance.BLOCK_APPROVAL}
+            )
+        }
+    )
+    gateway_main.mission_state_store.store_recommendation(blocked)
+
+    with pytest.raises(HTTPException) as exc:
+        review_scenario_inject(
+            recommendation.recommendation_id,
+            ScenarioInjectApprovalRequest(
+                recommendation_id=recommendation.recommendation_id,
+                reviewed_by="commander.viper",
+                decision=ScenarioInjectApprovalDecision.APPROVE,
+                justification="Blocked guidance should fail.",
+            ),
+        )
+
+    assert exc.value.status_code == 400
+    assert "decision support blocks approval" in exc.value.detail
 
 
 def test_scenario_inject_review_can_defer_recommendation_without_creating_inject() -> None:

@@ -51,6 +51,12 @@ Production mTLS and identity policy are documented targets, not local simulation
 
 The state estimate uses observable evidence only. It does not model or claim direct knowledge of a soldier's thoughts. Every generated recommendation includes an `evidenceBundle` with observation IDs, source refs, uncertainty, and policy checks.
 
+Each generated recommendation also includes decision-quality metadata:
+
+- `decisionFrame`: decision point, actor, objectives, constraints, stakeholders, reversibility, and error-cost notes
+- `utility`: expected benefit, expected harm, confidence/safety/policy penalties, net utility, and rationale
+- `decisionSupport`: uncertainty, calibration band, reliance guidance, value of information, and warnings
+
 `GET /v1/mission-state/{missionId}` returns the latest stored `MissionStateEstimate` for a mission.
 
 Mission-state read endpoints:
@@ -75,6 +81,7 @@ Mission-state read endpoints:
 - `justification`
 
 Approval creates a scenario inject only when all policy checks passed. Rejection records the recommendation as rejected. Deferral records the recommendation as deferred without creating an inject. All review paths write `PlanningUpdateEvent` entries.
+Approval is also blocked when `decisionSupport.relianceGuidance` is `BlockApproval`. Softer guidance such as `PreferFallback` or `CollectMoreEvidence` is recorded in the update-event payload for reviewer accountability.
 
 `POST /v1/lessons-learned/capture` accepts `LessonCaptureRequest` and writes a lesson from an approved scenario inject plus an AAR note. The response includes the `LessonLearned` object and source refs back to the approved inject and evidence bundle.
 
@@ -96,6 +103,7 @@ At least one of `voiceTranscript`, `ocrText`, or `instructorNotes` must be prese
 - `evidence`, extracted from the supplied transcript/OCR/notes
 - `stateSnapshot`, with task mastery, sensemaking, critical thinking, systems thinking, fatigue load, overload risk, confidence, and rationale
 - `candidateActions`, each with objective terms and a safety audit decision of `PASS`, `WARN`, or `BLOCK`
+- `candidateActions[*].decisionSupport`, with uncertainty, calibration band, reliance guidance, value of information, and warnings
 - `aarCard`, a draft instructor-facing AAR summary
 - `agentTrace`, with agent names, prompt versions, response IDs, and model IDs
 
@@ -115,6 +123,8 @@ This endpoint drafts adaptation options only. It does not approve scenario injec
 - `rehearsalScenarios`, empty when `includeRehearsalScenarios` is false
 - `sourceRefs`, aggregated from local mission context and any upstream refs
 - `agentTrace`, with one result per planning agent, including guardrail warnings and metrics
+
+Each returned COA includes `decisionFrame`, `utility`, and `decisionSupport` fields using the same shape as scenario-inject recommendations. `decisionSupport.relianceGuidance=BlockApproval` blocks COA approval; `PreferFallback` and `CollectMoreEvidence` remain reviewable but are captured in approval and update ledgers.
 
 Each COA and rehearsal scenario includes `sourceRefs`. When another project
 influences the run, callers should pass refs instead of full external records:

@@ -55,6 +55,7 @@ The mission/training-state loop keeps raw evidence, inferred state, generated op
 - `POST /v1/evidence/ingest` normalizes field evidence into observations.
 - The state estimator updates observable-proxy metrics such as fatigue load, communication degradation, situational confusion, leadership stress, tempo loss, and safety-margin risk.
 - The recommendation generator returns a recommended change, a safer fallback, and a hold-current-state option, each with an evidence bundle and policy checks.
+- Each recommendation includes decision-science metadata: a decision frame, utility score, uncertainty, value-of-information guidance, and reliance guidance.
 - `POST /v1/scenario-injects/{recommendationId}/approval` is the human approval boundary for scenario injects.
 - `POST /v1/lessons-learned/capture` records the post-action lesson from an approved inject and AAR note.
 - Frontends can hydrate the whole loop through `GET /v1/missions/{missionId}/dashboard` or fetch specific evidence, observations, state history, recommendations, injects, and lessons through mission-scoped read endpoints.
@@ -68,6 +69,8 @@ COA proposal runs through an explicit local agent workflow:
 - `PlanningGuardAgent` validates classification ceilings, required citations, and the human approval gate.
 
 `POST /v1/coa/propose` returns a typed COA proposal response with `runId`, `coas`, optional `rehearsalScenarios`, `sourceRefs`, and `agentTrace` so callers can inspect the exact records behind each output. Callers from System 1 or System 2 can pass upstream `sourceRefs` instead of full external records; System 3 carries those refs onto every generated COA and rehearsal scenario. Stored runs can be fetched with `GET /v1/coa/proposals/{runId}` and reviewed through `POST /v1/coa/proposals/{runId}/approval`. Approval and update ledgers are available through `GET /v1/coa/proposals/{runId}/approval-events` and `GET /v1/update-events`. `GET /v1/healthz/infrastructure` reports configured datastore reachability without returning passwords.
+
+COAs also include decision frames, utility estimates, uncertainty, value-of-information guidance, and reliance guidance. `BlockApproval` guidance is enforced by approval endpoints; other reliance guidance is logged with reviewer decisions.
 
 The model-backed adaptation path is enabled by `OPENAI_API_KEY`:
 

@@ -4,7 +4,7 @@ from typing import Any
 
 from spire_deploy.agents.agentic import AgenticMissionAdaptationEngine
 from spire_deploy.agents.openai_client import AIJSONResult
-from spire_deploy.domain.models import AgenticAdaptationRequest, AgenticAuditDecision
+from spire_deploy.domain.models import AgenticAdaptationRequest, AgenticAuditDecision, RelianceGuidance
 from spire_deploy.domain.repository import SyntheticRepository
 
 
@@ -153,6 +153,11 @@ def test_agentic_engine_runs_model_backed_adaptation_loop() -> None:
         AgenticAuditDecision.PASS,
         AgenticAuditDecision.BLOCK,
     }
+    assert all(candidate.decision_support is not None for candidate in response.candidate_actions)
+    blocked_candidate = next(
+        candidate for candidate in response.candidate_actions if candidate.safety_audit.decision == AgenticAuditDecision.BLOCK
+    )
+    assert blocked_candidate.decision_support.reliance_guidance == RelianceGuidance.BLOCK_APPROVAL
     assert response.aar_card is not None
     assert len(response.agent_trace) == 6
     assert client.prompt_versions == [

@@ -129,6 +129,25 @@ class AgenticAuditDecision(StrEnum):
     BLOCK = "BLOCK"
 
 
+class RelianceGuidance(StrEnum):
+    PROCEED_WITH_REVIEW = "ProceedWithReview"
+    PREFER_FALLBACK = "PreferFallback"
+    COLLECT_MORE_EVIDENCE = "CollectMoreEvidence"
+    BLOCK_APPROVAL = "BlockApproval"
+
+
+class CalibrationBand(StrEnum):
+    LOW = "Low"
+    MEDIUM = "Medium"
+    HIGH = "High"
+
+
+class DecisionReversibility(StrEnum):
+    REVERSIBLE = "Reversible"
+    PARTIALLY_REVERSIBLE = "PartiallyReversible"
+    IRREVERSIBLE = "Irreversible"
+
+
 class SourceRef(System3Model):
     source_system: str = Field(min_length=1)
     object_type: str = Field(min_length=1)
@@ -145,6 +164,40 @@ class PolicyCheck(System3Model):
     name: str = Field(min_length=1)
     passed: bool
     detail: str = Field(min_length=1)
+
+
+class DecisionFrame(System3Model):
+    decision_id: str = Field(default_factory=lambda: f"decision-{uuid4()}")
+    decision_point: str = Field(min_length=1)
+    actor: str = Field(min_length=1)
+    objectives: list[str] = Field(min_length=1)
+    constraints: list[str] = Field(default_factory=list)
+    stakeholders: list[str] = Field(min_length=1)
+    reversibility: DecisionReversibility
+    error_cost_notes: str = Field(min_length=1)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class DecisionUtility(System3Model):
+    decision_id: str = Field(default_factory=lambda: f"decision-{uuid4()}")
+    expected_benefit: float = Field(ge=0, le=1)
+    expected_harm: float = Field(ge=0, le=1)
+    confidence_penalty: float = Field(ge=0, le=1)
+    safety_penalty: float = Field(ge=0, le=1)
+    policy_penalty: float = Field(ge=0, le=1)
+    net_utility: float = Field(ge=-1, le=1)
+    rationale: str = Field(min_length=1)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
+
+
+class DecisionSupportAssessment(System3Model):
+    decision_id: str = Field(default_factory=lambda: f"decision-{uuid4()}")
+    uncertainty: float = Field(ge=0, le=1)
+    calibration_band: CalibrationBand
+    reliance_guidance: RelianceGuidance
+    value_of_information: str = Field(min_length=1)
+    warnings: list[str] = Field(default_factory=list)
+    classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
 
 class FieldEvidenceInput(System3Model):
@@ -216,6 +269,9 @@ class ScenarioInjectRecommendation(System3Model):
     confidence: float = Field(ge=0, le=1)
     state: ScenarioInjectState = ScenarioInjectState.PROPOSED
     evidence_bundle: EvidenceBundle
+    decision_frame: DecisionFrame | None = None
+    utility: DecisionUtility | None = None
+    decision_support: DecisionSupportAssessment | None = None
     source_refs: list[SourceRef] = Field(min_length=1)
     classification_marking: ClassificationMarking = ClassificationMarking.UNCLASSIFIED
 
@@ -364,6 +420,9 @@ class COA(System3Model):
     state: COAState = COAState.DRAFT
     classification_marking: ClassificationMarking = ClassificationMarking.CUI
     source_refs: list[SourceRef] = Field(default_factory=list)
+    decision_frame: DecisionFrame | None = None
+    utility: DecisionUtility | None = None
+    decision_support: DecisionSupportAssessment | None = None
 
     @model_validator(mode="after")
     def violation_cannot_be_approved(self) -> "COA":
@@ -503,6 +562,7 @@ class AgenticCandidateAction(System3Model):
     rationale: list[str] = Field(min_length=1)
     evidence_refs: list[SourceRef] = Field(default_factory=list)
     safety_audit: AgenticSafetyAudit
+    decision_support: DecisionSupportAssessment | None = None
 
 
 class AgenticAARCard(System3Model):

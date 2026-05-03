@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..domain.models import COAState, ClassificationMarking
+from ..domain.models import COAState, ClassificationMarking, RelianceGuidance
 from ..domain.provenance import (
     context_source_refs,
     dedupe_source_refs,
@@ -243,6 +243,12 @@ class PlanningGuardAgent:
                     failures.append(f"{coa.coa_id} is missing upstream source reference {ref.object_id}")
             if coa.state == COAState.APPROVED:
                 failures.append(f"{coa.coa_id} is approved before the required human approval gate")
+            if (
+                coa.state == COAState.APPROVED
+                and coa.decision_support is not None
+                and coa.decision_support.reliance_guidance == RelianceGuidance.BLOCK_APPROVAL
+            ):
+                failures.append(f"{coa.coa_id} has blocking decision-support guidance")
             if not mission_roe_ids.issubset(coa.cited_roe_rule_ids):
                 failures.append(f"{coa.coa_id} is missing required ROE citations")
             if not set(coa.cited_intel_report_ids).issubset(mission_intel_ids):

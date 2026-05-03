@@ -12,10 +12,11 @@ The operational local flow is:
 6. Hydrate the served operator console through `GET /v1/missions/{missionId}/dashboard` and the mission-scoped read endpoints.
 7. Run the planning agent workflow through `POST /v1/coa/propose`.
 8. Produce three deterministic COA drafts, rehearsal scenarios, a `runId`, and an auditable agent trace.
-9. Store planning and mission-state records in local stores for lookup and human review.
-10. Apply human approval or rejection through scenario-inject and COA approval endpoints.
-11. Extract lessons and deployment outcomes for outbound webhook delivery.
-12. Keep Foundry Ontology and AIP Logic definitions in `foundry/` until Developer Tier credentials are available.
+9. Attach decision frames, utility estimates, uncertainty, value-of-information guidance, and reliance guidance to COAs and scenario-inject recommendations.
+10. Store planning and mission-state records in local stores for lookup and human review.
+11. Apply human approval or rejection through scenario-inject and COA approval endpoints.
+12. Extract lessons and deployment outcomes for outbound webhook delivery.
+13. Keep Foundry Ontology and AIP Logic definitions in `foundry/` until Developer Tier credentials are available.
 
 The planning workflow currently uses five local deterministic agents:
 
@@ -24,6 +25,8 @@ The planning workflow currently uses five local deterministic agents:
 - `ScenarioGeneratorAgent` creates distinct rehearsal scenarios.
 - `COACriticAgent` scores COAs, cites ROE/intel, and preserves the human approval gate.
 - `PlanningGuardAgent` validates classification ceilings, required citations, and approval state before results leave the workflow.
+
+Decision support is explicit but bounded. Generated COAs, scenario-inject recommendations, and model-backed adaptation candidates carry typed decision-quality metadata: the decision being framed, the utility tradeoff, uncertainty, calibration band, value of collecting more information, and reliance guidance. `BlockApproval` guidance is enforced by approval endpoints; softer guidance is recorded in update ledgers for reviewer accountability.
 
 Production assumptions such as CBAC, mTLS, DoD PKI, IL5/IL6, and RMF/cATO are architecture targets. They are not mocked as false security in local code.
 

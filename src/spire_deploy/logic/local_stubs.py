@@ -18,6 +18,7 @@ from ..domain.provenance import (
     selected_pattern_refs,
     synthetic_ref,
 )
+from .decision_support import coa_decision_artifacts
 
 
 def assess_roe(summary: str) -> ROEStatus:
@@ -85,30 +86,29 @@ def generate_coas_from_scenarios(context: MissionContextResponse, scenarios: lis
                 f"Use {scenario.insertion_option.value} for lowest signature movement while "
                 "maintaining civilian pattern checks."
             )
-        coas.append(
-            COA(
-                coa_id=f"coa-{context.mission.mission_id}-{index}",
-                mission_id=context.mission.mission_id,
-                title=f"COA {index}: {scenario.insertion_option.value}",
-                insertion_option=scenario.insertion_option,
-                summary=summary,
-                key_decision_moments=scenario.key_decision_moments,
-                cited_roe_rule_ids=scenario.cited_roe_rule_ids,
-                cited_intel_report_ids=[report.report_id for report in context.intel_reports],
-                risk_score=round(0.2 + index * 0.17, 2),
-                roe_status=assess_roe(summary),
-                state=COAState.PROPOSED,
-                source_refs=dedupe_source_refs(
-                    [
-                        synthetic_ref("Mission", context.mission.mission_id, "coa_mission", "$.mission"),
-                        synthetic_ref("RehearsalScenario", scenario.scenario_id, "based_on_scenario"),
-                        *scenario.source_refs,
-                        *mission_intel_refs(context),
-                        *mission_roe_refs(context),
-                    ]
-                ),
-            )
+        coa = COA(
+            coa_id=f"coa-{context.mission.mission_id}-{index}",
+            mission_id=context.mission.mission_id,
+            title=f"COA {index}: {scenario.insertion_option.value}",
+            insertion_option=scenario.insertion_option,
+            summary=summary,
+            key_decision_moments=scenario.key_decision_moments,
+            cited_roe_rule_ids=scenario.cited_roe_rule_ids,
+            cited_intel_report_ids=[report.report_id for report in context.intel_reports],
+            risk_score=round(0.2 + index * 0.17, 2),
+            roe_status=assess_roe(summary),
+            state=COAState.PROPOSED,
+            source_refs=dedupe_source_refs(
+                [
+                    synthetic_ref("Mission", context.mission.mission_id, "coa_mission", "$.mission"),
+                    synthetic_ref("RehearsalScenario", scenario.scenario_id, "based_on_scenario"),
+                    *scenario.source_refs,
+                    *mission_intel_refs(context),
+                    *mission_roe_refs(context),
+                ]
+            ),
         )
+        coas.append(coa.model_copy(update=coa_decision_artifacts(context=context, coa=coa)))
     return coas
 
 

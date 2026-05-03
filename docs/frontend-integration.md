@@ -75,6 +75,7 @@ The frontend should:
 
 - Send IDs, not assembled operational context. For example send `missionId`, `runId`, `coaId`, `recommendationId`, and `approvedInjectId`.
 - Display source references, evidence bundles, uncertainty, confidence, policy checks, and classification markings near generated outputs.
+- Display decision-frame, utility, value-of-information, and reliance-guidance fields near COAs and scenario-inject recommendations.
 - Preserve the human approval gate for COAs and scenario injects.
 - Offer approve, reject, and defer/hold-current-state style workflows rather than one-click automation.
 - Never label latent state as a soldier thought or intent. Use labels like `fatigue load`, `communication degradation`, `situational confusion`, and `leadership stress`.
@@ -234,6 +235,9 @@ Each card should show:
 - state
 - policy checks
 - evidence bundle
+- decision frame
+- utility and net utility
+- decision support with reliance guidance, calibration band, warnings, and value of information
 - classification marking
 
 Recommendation approval:
@@ -252,6 +256,8 @@ Approve request:
   "justification": "Approved bounded communications inject."
 }
 ```
+
+If `decisionSupport.relianceGuidance` is `BlockApproval`, the approval endpoint rejects the request. `PreferFallback` and `CollectMoreEvidence` should be visible to the reviewer but are not automatic blocks.
 
 Reject request:
 

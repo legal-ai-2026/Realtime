@@ -20,6 +20,7 @@ from ..domain.models import (
     System3Model,
 )
 from ..domain.provenance import context_source_refs, dedupe_source_refs, synthetic_ref
+from ..logic.decision_support import agentic_decision_support
 from .openai_client import AIJSONResult, OpenAIClientError, OpenAIResponsesClient
 
 EVIDENCE_PROMPT_VERSION = "agentic-evidence-v1"
@@ -235,6 +236,10 @@ class AgenticMissionAdaptationEngine:
             rationale=candidate.rationale,
             evidence_refs=evidence.source_refs,
             safety_audit=audit,
+            decision_support=agentic_decision_support(
+                objective_terms=candidate.objective_terms,
+                safety_audit=audit,
+            ),
         )
 
     def _generate_aar_card(

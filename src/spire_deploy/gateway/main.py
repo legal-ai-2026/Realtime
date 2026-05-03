@@ -39,6 +39,7 @@ from ..domain.models import (
     MissionStateEstimate,
     Observation,
     ROEStatus,
+    RelianceGuidance,
     ScenarioInjectApprovalDecision,
     ScenarioInjectApprovalRequest,
     ScenarioInjectApprovalResponse,
@@ -373,6 +374,8 @@ def review_scenario_inject(
         failed_checks = [check for check in recommendation.evidence_bundle.policy_checks if not check.passed]
         if failed_checks:
             raise HTTPException(status_code=400, detail="scenario inject has failed policy checks")
+        if _decision_support_blocks_approval(recommendation):
+            raise HTTPException(status_code=400, detail="scenario inject decision support blocks approval")
 
     new_state = {
         ScenarioInjectApprovalDecision.APPROVE: ScenarioInjectState.APPROVED,
@@ -397,6 +400,7 @@ def review_scenario_inject(
                 "recommendationId": updated.recommendation_id,
                 "missionId": updated.mission_id,
                 "state": updated.state.value,
+                **_decision_quality_payload(updated),
             },
         )
     )
@@ -424,6 +428,8 @@ def review_coa(run_id: str, request: COAApprovalRequest) -> COAApprovalResponse:
         raise HTTPException(status_code=404, detail="COA not found in planning run")
     if request.decision == COAApprovalDecision.APPROVE and selected.roe_status == ROEStatus.VIOLATION:
         raise HTTPException(status_code=400, detail="ROE violations cannot be approved")
+    if request.decision == COAApprovalDecision.APPROVE and _decision_support_blocks_approval(selected):
+        raise HTTPException(status_code=400, detail="COA decision support blocks approval")
 
     new_state = COAState.APPROVED if request.decision == COAApprovalDecision.APPROVE else COAState.REJECTED
     reviewed = selected.model_copy(update={"state": new_state})
@@ -441,6 +447,7 @@ def review_coa(run_id: str, request: COAApprovalRequest) -> COAApprovalResponse:
                 "beforeState": selected.state.value,
                 "afterState": reviewed.state.value,
                 "missionId": reviewed.mission_id,
+                **_decision_quality_payload(reviewed),
             },
         )
     )
@@ -456,6 +463,7 @@ def review_coa(run_id: str, request: COAApprovalRequest) -> COAApprovalResponse:
                 "runId": run_id,
                 "beforeState": selected.state.value,
                 "afterState": reviewed.state.value,
+                **_decision_quality_payload(reviewed),
             },
         )
     )
@@ -503,3 +511,23 @@ def _mission_context_or_404(mission_id: str) -> MissionContextResponse:
     if context is None:
         raise HTTPException(status_code=404, detail="mission not found")
     return context
+
+
+def _decision_support_blocks_approval(record) -> bool:
+    decision_support = getattr(record, "decision_support", None)
+    return decision_support is not None and decision_support.reliance_guidance == RelianceGuidance.BLOCK_APPROVAL
+
+
+def _decision_quality_payload(record) -> dict[str, str | int | float | bool | None]:
+    decision_support = getattr(record, "decision_support", None)
+    utility = getattr(record, "utility", None)
+    if decision_support is None:
+        return {}
+    return {
+        "relianceGuidance": decision_support.reliance_guidance.value,
+        "decisionUncertainty": decision_support.uncertainty,
+        "calibrationBand": decision_support.calibration_band.value,
+        "decisionWarnings": ",".join(decision_support.warnings),
+        "decisionWarningCount": len(decision_support.warnings),
+        "netUtility": None if utility is None else utility.net_utility,
+    }

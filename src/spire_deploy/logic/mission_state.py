@@ -32,6 +32,7 @@ from ..domain.models import (
     StateMetric,
 )
 from ..domain.provenance import dedupe_source_refs, synthetic_ref
+from .decision_support import scenario_decision_artifacts
 
 T = TypeVar("T")
 ConnectionFactory = Callable[[], Any]
@@ -745,6 +746,38 @@ def generate_scenario_recommendations(
     safety_risk = round(min(0.9, 0.2 + top_metric.score * 0.45 + _score_for(state_estimate, StateDimension.SAFETY_MARGIN_RISK) * 0.2), 2)
     checks = _policy_checks(context, state_estimate, refs, safety_risk)
     uncertainty = round(1 - top_metric.confidence, 2)
+    recommended_learning_value = round(min(1.0, 0.45 + top_metric.score * 0.45), 2)
+    fallback_safety_risk = round(max(0.05, safety_risk - 0.25), 2)
+    recommended_artifacts = scenario_decision_artifacts(
+        context=context,
+        scenario_family=top_family,
+        recommendation_kind=RecommendationKind.RECOMMENDED_CHANGE,
+        expected_learning_value=recommended_learning_value,
+        safety_risk=safety_risk,
+        confidence=top_metric.confidence,
+        uncertainty=uncertainty,
+        policy_checks=checks,
+    )
+    fallback_artifacts = scenario_decision_artifacts(
+        context=context,
+        scenario_family=ScenarioFamily.ROLE_AMBIGUITY,
+        recommendation_kind=RecommendationKind.SAFER_FALLBACK,
+        expected_learning_value=0.55,
+        safety_risk=fallback_safety_risk,
+        confidence=top_metric.confidence,
+        uncertainty=uncertainty,
+        policy_checks=checks,
+    )
+    hold_artifacts = scenario_decision_artifacts(
+        context=context,
+        scenario_family=ScenarioFamily.HOLD_CURRENT_STATE,
+        recommendation_kind=RecommendationKind.HOLD_CURRENT_STATE,
+        expected_learning_value=0.25,
+        safety_risk=0.05,
+        confidence=top_metric.confidence,
+        uncertainty=uncertainty,
+        policy_checks=checks,
+    )
 
     recommended = ScenarioInjectRecommendation(
         mission_id=context.mission.mission_id,
@@ -756,7 +789,7 @@ def generate_scenario_recommendations(
             f"Use a bounded {top_family.value} stressor because observable evidence raised "
             f"{top_metric.dimension.value} to {top_metric.score:.2f}."
         ),
-        expected_learning_value=round(min(1.0, 0.45 + top_metric.score * 0.45), 2),
+        expected_learning_value=recommended_learning_value,
         safety_risk=safety_risk,
         confidence=top_metric.confidence,
         evidence_bundle=EvidenceBundle(
@@ -766,6 +799,7 @@ def generate_scenario_recommendations(
             uncertainty=uncertainty,
             policy_checks=checks,
         ),
+        **recommended_artifacts,
         source_refs=refs,
         classification_marking=context.mission.classification_ceiling,
     )
@@ -777,7 +811,7 @@ def generate_scenario_recommendations(
         training_objective="Reduce confusion while preserving learning value through instructor-guided correction.",
         summary="Pause escalation, run a leader confirmation drill, and resume the scenario after the team restates intent.",
         expected_learning_value=0.55,
-        safety_risk=round(max(0.05, safety_risk - 0.25), 2),
+        safety_risk=fallback_safety_risk,
         confidence=top_metric.confidence,
         evidence_bundle=EvidenceBundle(
             observation_ids=observation_ids,
@@ -786,6 +820,7 @@ def generate_scenario_recommendations(
             uncertainty=uncertainty,
             policy_checks=checks,
         ),
+        **fallback_artifacts,
         source_refs=refs,
         classification_marking=ClassificationMarking.UNCLASSIFIED,
     )
@@ -806,6 +841,7 @@ def generate_scenario_recommendations(
             uncertainty=uncertainty,
             policy_checks=checks,
         ),
+        **hold_artifacts,
         source_refs=refs,
         classification_marking=ClassificationMarking.UNCLASSIFIED,
     )

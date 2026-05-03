@@ -25,6 +25,10 @@ def test_coas_cite_intel_and_roe() -> None:
     assert all(coa.cited_roe_rule_ids for coa in coas)
     assert all(coa.state == COAState.PROPOSED for coa in coas)
     assert all(coa.source_refs for coa in coas)
+    assert all(coa.decision_frame is not None for coa in coas)
+    assert all(coa.utility is not None for coa in coas)
+    assert all(coa.decision_support is not None for coa in coas)
+    assert all(coa.decision_support.value_of_information for coa in coas if coa.decision_support is not None)
 
 
 def test_roe_violation_validation_blocks_approval() -> None:
