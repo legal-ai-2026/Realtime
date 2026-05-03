@@ -29,4 +29,4 @@ curl -X POST http://127.0.0.1:8000/v1/coa/propose \
   -d '{"mission_id":"mission-compound-iron","requested_by":"system3.operator","include_rehearsal_scenarios":true}'
 ```
 
-Expected output includes three COA drafts, three rehearsal scenarios, distinct insertion options, cited ROE rules, and cited intel report IDs.
+Expected output includes three COA drafts, three rehearsal scenarios, distinct insertion options, cited ROE rules, cited intel report IDs, and an `agentTrace` for the planning workflow.

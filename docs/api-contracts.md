@@ -15,6 +15,13 @@ Production mTLS and identity policy are documented targets, not local simulation
 - `POST /v1/mission/assignment`
 - `POST /v1/coa/propose`
 
+`POST /v1/coa/propose` returns:
+
+- `missionId`
+- `coas`
+- `rehearsalScenarios`, empty when `includeRehearsalScenarios` is false
+- `agentTrace`, with one result per planning agent
+
 ## Outbound Webhooks
 
 System 1 lessons learned:

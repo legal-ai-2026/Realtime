@@ -35,6 +35,17 @@ PGVECTOR_ENABLED=true
 
 Keep these values in your deployment environment or secret manager, not in the repository.
 
+## Agentic Planning
+
+COA proposal runs through an explicit local agent workflow:
+
+- `MissionContextAgent` loads mission context.
+- `EnemyPatternMinerAgent` selects relevant enemy patterns.
+- `ScenarioGeneratorAgent` creates rehearsal variants.
+- `COACriticAgent` scores COAs and assigns ROE status.
+
+`POST /v1/coa/propose` returns an `agentTrace` so callers can inspect the evidence and outputs for each step.
+
 ## Operational Posture
 
 All fixtures are synthetic and marked at or below simulated `UNCLASSIFIED` / `CUI` ceilings. Production controls such as CBAC, mTLS, DoD PKI, IL5/IL6 deployment, and RMF/cATO are documented targets and are not faked in local code. COA approval remains a human gate.
