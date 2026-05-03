@@ -9,7 +9,7 @@ from .local import (
     ScenarioGeneratorAgent,
 )
 from .orchestrator import PlanningOrchestrator
-from .store import InMemoryPlanningRunStore, PlanningRunStore
+from .store import InMemoryPlanningRunStore, PlanningRunStore, RedisPlanningRunStore, build_planning_run_store
 
 __all__ = [
     "AgentName",
@@ -26,6 +26,8 @@ __all__ = [
     "PlanningOrchestrator",
     "PlanningRunStore",
     "PlanningState",
+    "RedisPlanningRunStore",
+    "build_planning_run_store",
     "InMemoryPlanningRunStore",
     "ScenarioGeneratorAgent",
 ]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException
 
-from ..agents import COAProposalResponse, InMemoryPlanningRunStore, MissionNotFoundError, PlanningOrchestrator
+from ..agents import COAProposalResponse, MissionNotFoundError, PlanningOrchestrator, build_planning_run_store
 from ..domain.models import (
     COAApprovalDecision,
     COAApprovalRequest,
@@ -20,7 +20,7 @@ from .auth import require_service_auth
 app = FastAPI(title="System 3 Operations Gateway", version="0.1.0")
 repository = SyntheticRepository()
 planning_orchestrator = PlanningOrchestrator(repository)
-planning_run_store = InMemoryPlanningRunStore()
+planning_run_store = build_planning_run_store(load_settings())
 
 
 @app.get("/v1/healthz")
